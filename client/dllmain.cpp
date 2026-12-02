@@ -243,10 +243,17 @@ void scriptMain() {
     while (true) {
         const float now = static_cast<float>(NowSeconds());
 
+        // Сеть крутим ВСЕГДА: без RunCallbacks рукопожатие GNS не завершится,
+        // и IsConnected() никогда не станет true.
+        std::vector<polygon::Packet> packets;
+        g_client.Poll(packets);
+
+        for (const polygon::Packet& packet : packets) HandlePacket(packet.data);
+
         if (!g_client.IsConnected()) {
             handshakeSent = false;
             g_authenticated = false;
-            WAIT(250);
+            WAIT(100);
             continue;
         }
 
@@ -254,11 +261,6 @@ void scriptMain() {
             SendHandshake();
             handshakeSent = true;
         }
-
-        std::vector<polygon::Packet> packets;
-        g_client.Poll(packets);
-
-        for (const polygon::Packet& packet : packets) HandlePacket(packet.data);
 
         if (g_authenticated) {
             SuppressStoryMode();

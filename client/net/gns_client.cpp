@@ -41,9 +41,12 @@ bool GnsClient::IsConnected() const {
 }
 
 void GnsClient::Poll(std::vector<Packet>& out) {
-    if (connection_ == k_HSteamNetConnection_Invalid) return;
+    if (!initialized_) return;
 
+    // RunCallbacks нужен всегда: он двигает рукопожатие и доставку
     SteamNetworkingSockets()->RunCallbacks();
+
+    if (connection_ == k_HSteamNetConnection_Invalid) return;
 
     SteamNetworkingMessage_t* messages[128];
     const int count = SteamNetworkingSockets()->ReceiveMessagesOnConnection(connection_, messages, 128);
