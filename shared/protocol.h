@@ -36,6 +36,7 @@ enum class PacketType : uint8_t {
     Heartbeat = 36,
     ServerInfo = 37,
     PlayerNames = 38,
+    Appearance = 39,   ///< CLOTHES_HASH по ТЗ §3.2
 };
 
 /// Канал доставки: определяет, как отправлять пакет.

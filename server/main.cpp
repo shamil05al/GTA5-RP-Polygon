@@ -40,6 +40,7 @@ namespace {
 constexpr uint16_t kHandshake = 1;
 constexpr uint16_t kServerInfo = 37;
 constexpr uint16_t kPlayerNames = 38;
+constexpr uint16_t kAppearance = 39;
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
@@ -156,7 +157,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.4.3", "0.4.3");
+    http.SetVersions("0.5.0", "0.5.0");
     http.SetStatusProvider([&connections]() {
         std::ostringstream json;
         json << "{\"players\":" << connections.Count() << "}";
@@ -257,8 +258,63 @@ int main(int /*argc*/, char** /*argv*/) {
                     server.Send(packet.connection, response.data(), response.size(), true);
                 }
 
+                // уже известные внешности — чтобы новый игрок сразу видел всех правильно
+                for (const ClientSession* other : connections.All()) {
+                    if (other->state != SessionState::Spawned || other->appearance.empty()) continue;
+
+                    const auto otherEntity = playerEntities.find(other->clientId);
+                    if (otherEntity == playerEntities.end()) continue;
+
+                    std::vector<uint8_t> packetOut;
+                    ByteWriter packetWriter(packetOut);
+                    packetWriter.U16(kAppearance);
+                    packetWriter.U64(otherEntity->second);
+                    packetWriter.U8(static_cast<uint8_t>(other->appearance.size() / 4));
+                    for (const uint8_t value : other->appearance) {
+                        packetWriter.U8(value);
+                    }
+
+                    server.Send(session->connection, packetOut.data(), packetOut.size(), true);
+                }
+
                 Log("игрок %s вошёл (clientId %u, сущность %llu)", session->displayName.c_str(),
                     session->clientId, static_cast<unsigned long long>(netId.id));
+                continue;
+            }
+
+            if (messageType == kAppearance) {
+                ClientSession* session = connections.Find(packet.connection);
+                if (session == nullptr || session->state != SessionState::Spawned) continue;
+
+                const uint8_t count = reader.U8();
+                session->appearance.clear();
+
+                for (uint8_t i = 0; i < count && !reader.Failed(); ++i) {
+                    for (int field = 0; field < 4; ++field) {
+                        session->appearance.push_back(reader.U8());
+                    }
+                }
+
+                if (reader.Failed()) continue;
+
+                const auto entityIt = playerEntities.find(session->clientId);
+                if (entityIt == playerEntities.end()) continue;
+
+                std::vector<uint8_t> out;
+                ByteWriter writer(out);
+                writer.U16(kAppearance);
+                writer.U64(entityIt->second);
+                writer.U8(count);
+                for (const uint8_t value : session->appearance) {
+                    writer.U8(value);
+                }
+
+                for (ClientSession* other : connections.All()) {
+                    if (other->state != SessionState::Spawned) continue;
+                    server.Send(other->connection, out.data(), out.size(), true);
+                }
+
+                Log("внешний вид %s: %u компонентов", session->displayName.c_str(), count);
                 continue;
             }
 
@@ -287,9 +343,25 @@ int main(int /*argc*/, char** /*argv*/) {
                                       static_cast<float>(rawRotY) / 100.f,
                                       static_cast<float>(rawRotZ) / 100.f, 1.f);
 
+                // VELOCITY и MOVE_SPEED по ТЗ §3.2: без них интерполяция и
+                // анимация чужих педов угадываются
+                const int16_t rawVelX = reader.I16();
+                const int16_t rawVelY = reader.I16();
+                const int16_t rawVelZ = reader.I16();
+
+                state.velocity = Vec3(static_cast<float>(rawVelX) / 100.f,
+                                      static_cast<float>(rawVelY) / 100.f,
+                                      static_cast<float>(rawVelZ) / 100.f);
+
+                const uint16_t moveSpeed = reader.U16();
+                const uint8_t motionFlags = reader.U8();
+
                 if (reader.Failed()) continue;
 
                 connections.UpdatePosition(packet.connection, state.position, state.velocity, 0.f, tick);
+
+                session->moveSpeed = moveSpeed;
+                session->motionFlags = motionFlags;
 
                 const auto entityIt = playerEntities.find(session->clientId);
                 if (entityIt != playerEntities.end()) {

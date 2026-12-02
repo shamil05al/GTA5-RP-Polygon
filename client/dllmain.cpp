@@ -7,6 +7,8 @@
 
 #include <chrono>
 #include <cstdint>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <unordered_map>
 #include <fstream>
@@ -37,6 +39,7 @@ constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
 constexpr uint16_t kServerInfo = 37;
 constexpr uint16_t kPlayerNames = 38;
+constexpr uint16_t kAppearance = 39;
 
 constexpr double kStateInterval = 0.05;   // 20 Гц
 
@@ -60,6 +63,10 @@ float g_spawnHeading = 0.f;
 bool g_hasSpawn = false;
 float g_spawnApplyUntil = 0.f;
 std::unordered_map<uint64_t, std::string> g_playerNames;
+
+/// CLOTHES_HASH по ТЗ §3.2: 4 байта на компонент (id, drawable, texture, palette).
+std::unordered_map<uint64_t, std::vector<uint8_t>> g_appearances;
+bool g_appearanceSent = false;
 int g_onlinePlayers = -1;
 int g_worldHour = -1;
 int g_worldMinute = 0;
@@ -179,6 +186,43 @@ void SuppressStoryMode() {
     Log("[клиент] одиночный режим подавлен");
 }
 
+// Отправляем свою одежду один раз: иначе у каждого игрока она своя.
+void SendMyAppearance() {
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    if (player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) return;
+
+    constexpr int kComponents = 12;
+    constexpr int kMaxDrawable = 255;
+
+    std::vector<uint8_t> buffer;
+    gmp::ByteWriter writer(buffer);
+
+    writer.U16(kAppearance);
+    writer.U8(static_cast<uint8_t>(kComponents));
+
+    int written = 0;
+
+    for (int component = 0; component < kComponents; ++component) {
+        int drawable = PED::GET_PED_DRAWABLE_VARIATION(player, component);
+        int texture = PED::GET_PED_TEXTURE_VARIATION(player, component);
+
+        if (drawable < 0 || drawable > kMaxDrawable) drawable = 0;
+        if (texture < 0 || texture > kMaxDrawable) texture = 0;
+
+        writer.U8(static_cast<uint8_t>(component));
+        writer.U8(static_cast<uint8_t>(drawable));
+        writer.U8(static_cast<uint8_t>(texture));
+        writer.U8(0);
+        written++;
+    }
+
+    if (written == 0) return;
+
+    g_client.Send(buffer.data(), buffer.size(), true);
+    g_appearanceSent = true;
+    Log("[клиент] одежда отправлена (%d компонентов)", written);
+}
+
 void SendMyState() {
     const Ped player = PLAYER::PLAYER_PED_ID();
     if (player == 0) return;
@@ -199,6 +243,20 @@ void SendMyState() {
     writer.I16(gmp::QuantizeAngle(rotation.y));
     writer.I16(gmp::QuantizeAngle(rotation.z));
 
+    // VELOCITY и MOVE_SPEED (ТЗ §3.2): по ним клиенты понимают, идёт игрок или бежит
+    writer.I16(static_cast<int16_t>(std::clamp(velocity.x * 100.f, -32700.f, 32700.f)));
+    writer.I16(static_cast<int16_t>(std::clamp(velocity.y * 100.f, -32700.f, 32700.f)));
+    writer.I16(static_cast<int16_t>(std::clamp(velocity.z * 100.f, -32700.f, 32700.f)));
+
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    writer.U16(static_cast<uint16_t>(std::clamp(speed * 100.f, 0.f, 65535.f)));
+
+    uint8_t motionFlags = 0;
+    if (PED::IS_PED_AIMING_FROM_COVER(player) || PLAYER::IS_PLAYER_FREE_AIMING(PLAYER::PLAYER_ID())) motionFlags |= 1;
+    if (PED::IS_PED_RAGDOLL(player)) motionFlags |= 2;
+    if (PED::IS_PED_IN_ANY_VEHICLE(player, false)) motionFlags |= 4;
+    writer.U8(motionFlags);
+
     g_client.Send(buffer.data(), buffer.size(), false);
 }
 
@@ -207,6 +265,27 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
     gmp::ByteReader reader(payload.data(), payload.size());
     const uint16_t type = reader.U16();
+
+    if (type == kAppearance) {
+        const uint64_t entityId = reader.U64();
+        const uint8_t count = reader.U8();
+
+        std::vector<uint8_t> appearance;
+        appearance.reserve(static_cast<size_t>(count) * 4);
+
+        for (uint8_t i = 0; i < count && !reader.Failed(); ++i) {
+            for (int field = 0; field < 4; ++field) {
+                appearance.push_back(reader.U8());
+            }
+        }
+
+        if (!reader.Failed()) {
+            g_appearances[entityId] = appearance;
+            g_entities.SetAppearance(entityId, appearance);
+        }
+
+        return;
+    }
 
     if (type == kPlayerNames) {
         const uint16_t count = reader.U16();
@@ -264,6 +343,10 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
         }
 
         g_authenticated = status == 0;
+
+        if (g_authenticated) {
+            g_appearanceSent = false;   // отправим текущую одежду после спавна
+        }
 
         if (g_authenticated && g_autoTeleport) {
             const Ped player = PLAYER::PLAYER_PED_ID();
@@ -391,6 +474,10 @@ static void scriptMain() {
                 nextReport = now + 5.f;
                 Log("[клиент] сущностей %zu (активных %zu)", g_entities.Count(), g_entities.ActiveCount());
             }
+        }
+
+        if (g_authenticated && !g_appearanceSent && PLAYER::PLAYER_PED_ID() != 0) {
+            SendMyAppearance();
         }
 
         g_suppressor.Tick();

@@ -36,11 +36,14 @@ bool EntityMap::EnsureSpawned(LocalEntity& entity) {
         // pedType 26 и оба флага false — требование SM-1
         entity.handle = PED::CREATE_PED(26, model, x, y, z, last.heading, false, false);
 
-        // Freemode-модель без вариаций выглядит как манекен: даём одежду.
-        // Позже одежда будет приходить с сервера (StateKey::CLOTHES_HASH).
-        if (entity.handle != 0 && PED::IS_PED_A_PLAYER(entity.handle) == FALSE) {
-            PED::SET_PED_RANDOM_COMPONENT_VARIATION(entity.handle, 0);
-            PED::SET_PED_RANDOM_COMPONENT_VARIATION(entity.handle, 1);
+        // Freemode-модель без вариаций выглядит как манекен.
+        // Если сервер уже прислал CLOTHES_HASH — надеваем её, иначе случайную.
+        if (entity.handle != 0) {
+            if (!ApplyAppearance(entity)) {
+                PED::SET_PED_RANDOM_COMPONENT_VARIATION(entity.handle, 0);
+                PED::SET_PED_RANDOM_COMPONENT_VARIATION(entity.handle, 1);
+                entity.appearanceApplied = false;
+            }
         }
     }
 
@@ -145,7 +148,13 @@ void EntityMap::Tick(float nowSeconds) {
                 ENTITY::SET_ENTITY_COORDS(entity.handle, state.position.x, state.position.y,
                                           state.position.z, false, false, false, true);
             } else if (distanceSquared > 0.25f) {    // идёт
-                const float speed = std::sqrt(distanceSquared) > 3.f ? 3.0f : 1.4f;  // бег/шаг
+                // скорость берём из реальной скорости игрока (MOVE_SPEED, §3.2)
+                const gmp::Vec3 snapshotVelocity = entity.ring.Newest().velocity;
+                const float measured = std::sqrt(static_cast<float>(
+                    snapshotVelocity.x * snapshotVelocity.x +
+                    snapshotVelocity.y * snapshotVelocity.y +
+                    snapshotVelocity.z * snapshotVelocity.z));
+                const float speed = measured > 0.1f ? std::min(measured + 0.3f, 8.0f) : 1.4f;
                 TASK::TASK_GO_STRAIGHT_TO_COORD(entity.handle, state.position.x, state.position.y,
                                                state.position.z, speed, 800, state.heading, 0.2f);
             } else {
@@ -172,6 +181,39 @@ std::vector<std::pair<uint64_t, int>> EntityMap::PlayerHandles() const {
     }
 
     return result;
+}
+
+bool EntityMap::ApplyAppearance(LocalEntity& entity) {
+    const auto it = appearances_.find(entity.netId.id);
+    if (it == appearances_.end() || it->second.size() < 4) return false;
+
+    const std::vector<uint8_t>& data = it->second;
+    const size_t count = data.size() / 4;
+
+    for (size_t i = 0; i < count; ++i) {
+        const int component = data[i * 4 + 0];
+        const int drawable = data[i * 4 + 1];
+        const int texture = data[i * 4 + 2];
+        const int palette = data[i * 4 + 3];
+
+        PED::SET_PED_COMPONENT_VARIATION(entity.handle, component, drawable, texture, palette);
+    }
+
+    entity.appearanceApplied = true;
+    return true;
+}
+
+void EntityMap::SetAppearance(uint64_t netId, std::vector<uint8_t> appearance) {
+    appearances_[netId] = std::move(appearance);
+
+    // если пед уже создан — переодеваем сразу
+    const auto it = entities_.find(netId);
+    if (it == entities_.end()) return;
+
+    LocalEntity& entity = it->second;
+    if (entity.handle != 0 && ENTITY::DOES_ENTITY_EXIST(entity.handle)) {
+        ApplyAppearance(entity);
+    }
 }
 
 void EntityMap::Clear() {

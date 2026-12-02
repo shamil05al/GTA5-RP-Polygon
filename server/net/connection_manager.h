@@ -38,6 +38,13 @@ struct ClientSession {
 
     uint32_t dimension = 0;
 
+    /// Состояние движения для §3.2 (MOVE_SPEED, IS_AIMING, IS_RAGDOLL).
+    uint16_t moveSpeed = 0;       ///< скорость * 100
+    uint8_t motionFlags = 0;      ///< 1 = целится, 2 = рэгдолл, 4 = в машине
+
+    /// CLOTHES_HASH: пары component/drawable/texture/palette.
+    std::vector<uint8_t> appearance;
+
     bool vehicleMode = false;
     uint64_t vehicleEntityId = 0;
 

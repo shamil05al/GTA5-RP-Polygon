@@ -27,6 +27,7 @@ enum class EntityState : uint8_t {
 struct LocalEntity {
     gmp::EntityNetId netId;
     EntityState state = EntityState::Pending;
+    bool appearanceApplied = false;   ///< CLOTHES_HASH уже применена
 
     int handle = 0;
     int type = 0;              ///< gmp::EntityType
@@ -59,10 +60,15 @@ public:
     /// Живые педы-игроки (кроме себя): id сущности и её handle.
     std::vector<std::pair<uint64_t, int>> PlayerHandles() const;
 
+    /// CLOTHES_HASH от сервера (§3.2): переодевает педа сразу или при создании.
+    void SetAppearance(uint64_t netId, std::vector<uint8_t> appearance);
+
 private:
     bool EnsureSpawned(LocalEntity& entity);
+    bool ApplyAppearance(LocalEntity& entity);
 
     uint64_t selfId_ = 0;
+    std::unordered_map<uint64_t, std::vector<uint8_t>> appearances_;
     std::unordered_map<uint64_t, LocalEntity> entities_;
     std::vector<uint64_t> order_;   ///< порядок для стабильного обхода
 };
