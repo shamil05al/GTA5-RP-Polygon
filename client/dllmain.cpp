@@ -513,8 +513,10 @@ static void scriptMain() {
             }
         }
 
+        // Свою одежду пока не отправляем: у всех дефолтный комплект (§3.2).
+        // Когда появится создание персонажа, здесь будет CLOTHES_HASH из базы.
         if (g_authenticated && !g_appearanceSent && PLAYER::PLAYER_PED_ID() != 0) {
-            SendMyAppearance();
+            g_appearanceSent = true;
         }
 
         g_suppressor.Tick();

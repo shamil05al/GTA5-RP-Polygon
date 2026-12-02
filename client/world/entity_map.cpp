@@ -40,9 +40,11 @@ bool EntityMap::EnsureSpawned(LocalEntity& entity) {
         // Если сервер уже прислал CLOTHES_HASH — надеваем её, иначе случайную.
         if (entity.handle != 0) {
             if (!ApplyAppearance(entity)) {
-                PED::SET_PED_RANDOM_COMPONENT_VARIATION(entity.handle, 0);
-                PED::SET_PED_RANDOM_COMPONENT_VARIATION(entity.handle, 1);
-                entity.appearanceApplied = false;
+                // Одежда одна для всех (ТЗ §3.2 CLOTHES_HASH): пока персонаж
+                // не переоделся, показываем дефолтный комплект модели —
+                // он одинаков на любом клиенте, в отличие от random.
+                PED::SET_PED_DEFAULT_COMPONENT_VARIATION(entity.handle);
+                entity.appearanceApplied = true;
             }
         }
     }
