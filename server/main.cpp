@@ -11,6 +11,7 @@
 //
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <cstdarg>
 #include <cstdint>
@@ -357,7 +358,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.11", "0.9.11");
+    http.SetVersions("0.9.12", "0.9.12");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -518,13 +519,26 @@ int main(int /*argc*/, char** /*argv*/) {
                         saved = sqliteStore->LoadByName(session->displayName);
 #endif
 
-                        if (saved.has_value() && saved->valid) {
+                        // Позиция из базы могла быть испорчена старым багом
+                        // (коррекция в пустоту) — проверяем границы мира
+                        const bool sanePosition =
+                            saved.has_value() && saved->valid &&
+                            std::abs(saved->position.x) < 4000.f &&
+                            std::abs(saved->position.y) < 4000.f &&
+                            saved->position.z > -5.f &&
+                            saved->position.z < 900.f;
+
+                        if (sanePosition) {
                             spawnPoint = saved->position;
                             spawnHeading = saved->heading;
 
                             Log("персонаж %s из базы: %.1f %.1f %.1f, денег %lld",
                                 saved->displayName.c_str(), spawnPoint.x, spawnPoint.y, spawnPoint.z,
                                 static_cast<long long>(saved->cash + saved->bank));
+                        } else if (saved.has_value() && saved->valid) {
+                            Log("персонаж %s: сохранённая позиция вне мира (%.1f %.1f %.1f) — спавн на парковке",
+                                session->displayName.c_str(), saved->position.x, saved->position.y,
+                                saved->position.z);
                         } else {
                             Log("персонаж %s новый — спавн на парковке", session->displayName.c_str());
                         }
