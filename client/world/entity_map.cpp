@@ -307,6 +307,8 @@ void EntityMap::Tick(float nowSeconds) {
                     }
                 }
 
+                entity.wasInVehicle = true;
+
                 if (targetVehicle != 0) {
                     // §2.9: посадка нативной задачей — проигрывается анимация,
                     // пед «прилипает» к сиденью, а не телепортируется
@@ -333,6 +335,19 @@ void EntityMap::Tick(float nowSeconds) {
 
                 ++it;
                 continue;
+            }
+
+            // Флаг «в машине» снят, но пед ещё сидит — выпускаем его
+            if (entity.wasInVehicle) {
+                entity.wasInVehicle = false;
+
+                const Vehicle currentVehicle = PED::GET_VEHICLE_PED_IS_IN(entity.handle, false);
+                if (currentVehicle != 0) {
+                    TASK::CLEAR_PED_TASKS_IMMEDIATELY(entity.handle);
+                    TASK::TASK_LEAVE_VEHICLE(entity.handle, currentVehicle, 0);
+                }
+
+                ENTITY::SET_ENTITY_COLLISION(entity.handle, true, true);
             }
 
             // §2.9 behavior_ped: превращаем намерение в задачу.

@@ -29,6 +29,7 @@ struct LocalEntity {
     EntityState state = EntityState::Pending;
     bool appearanceApplied = false;
     int appliedHealth = -1;
+    bool wasInVehicle = false;  ///< наблюдатель знал, что пед в машине
     float seatSeconds = 0.f;   ///< когда попытались посадить в машину
     float appliedBodyHealth = -1.f;
     float appliedEngineHealth = -1.f;
