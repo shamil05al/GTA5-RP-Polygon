@@ -258,10 +258,14 @@ void SendMyState() {
     const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
     writer.U16(static_cast<uint16_t>(std::clamp(speed * 100.f, 0.f, 65535.f)));
 
+    // ANIMATION_STATE (§3.2): биты состояния, чтобы чужие педы прыгали и стреляли
     uint8_t motionFlags = 0;
     if (PED::IS_PED_AIMING_FROM_COVER(player) || PLAYER::IS_PLAYER_FREE_AIMING(PLAYER::PLAYER_ID())) motionFlags |= 1;
     if (PED::IS_PED_RAGDOLL(player)) motionFlags |= 2;
     if (PED::IS_PED_IN_ANY_VEHICLE(player, false)) motionFlags |= 4;
+    if (PED::IS_PED_JUMPING(player) || PED::IS_PED_FALLING(player)) motionFlags |= 8;
+    if (PED::IS_PED_SHOOTING(player)) motionFlags |= 16;
+    if (PED::IS_PED_IN_MELEE_COMBAT(player)) motionFlags |= 32;
     writer.U8(motionFlags);
 
     g_client.Send(buffer.data(), buffer.size(), false);
@@ -315,6 +319,7 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
                 case gmp::StateKey::AnimationState:
                     if (const int32_t* flags = std::get_if<int32_t>(&value)) {
                         g_entityMotion[entityId] = static_cast<uint8_t>(*flags);
+                        g_entities.SetMotionFlags(entityId, static_cast<uint8_t>(*flags));
                     }
                     break;
                 default:

@@ -20,7 +20,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.6.5";
+        private const string LauncherVersion = "0.6.6";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -44,6 +44,7 @@ namespace PolygonLauncher
         /// <summary>Что нового в игре (клиент + сервер).</summary>
         private static readonly string[] GameChanges =
         {
+            "0.6.6 — чужие педы прыгают и стреляют (ANIMATION_STATE)",
             "0.6.4 — одежда, ники и скорость игроков идут через state bags (§3.2 ТЗ)",
             "0.6.4 — чужой пед идёт задачей: видна анимация ходьбы и бега",
             "0.6.3 — единое время суток и общая точка спавна на парковке у Легиона",
@@ -55,7 +56,7 @@ namespace PolygonLauncher
         /// <summary>Что нового в лаунчере.</summary>
         private static readonly string[] LauncherChanges =
         {
-            "0.6.5 — отдельные списки изменений для игры и для лаунчера",
+            "0.6.6 — та же версия, что и игра (списки изменений раздельные)",
             "0.6.4 — находит зависший GTA5 без окна и запускает заново",
             "0.6.3 — не запускает второй экземпляр, а поднимает окно игры",
             "0.6.2 — пишет в launcher.log все шаги запуска и обновления",

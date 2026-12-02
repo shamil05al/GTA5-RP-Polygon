@@ -27,7 +27,8 @@ enum class EntityState : uint8_t {
 struct LocalEntity {
     gmp::EntityNetId netId;
     EntityState state = EntityState::Pending;
-    bool appearanceApplied = false;   ///< CLOTHES_HASH уже применена
+    bool appearanceApplied = false;
+    uint8_t motionFlags = 0;   ///< ANIMATION_STATE с сервера   ///< CLOTHES_HASH уже применена
 
     int handle = 0;
     int type = 0;              ///< gmp::EntityType
@@ -62,6 +63,9 @@ public:
 
     /// CLOTHES_HASH от сервера (§3.2): переодевает педа сразу или при создании.
     void SetAppearance(uint64_t netId, std::vector<uint8_t> appearance);
+
+    /// ANIMATION_STATE (§3.2): прыжок, стрельба, ближний бой.
+    void SetMotionFlags(uint64_t netId, uint8_t flags);
 
 private:
     bool EnsureSpawned(LocalEntity& entity);

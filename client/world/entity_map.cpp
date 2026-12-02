@@ -147,6 +147,25 @@ void EntityMap::Tick(float nowSeconds) {
             if (distanceSquared > 2500.f) {          // дальше 50 м — это телепорт/респавн
                 ENTITY::SET_ENTITY_COORDS(entity.handle, state.position.x, state.position.y,
                                           state.position.z, false, false, false, true);
+            } else if ((entity.motionFlags & 8) != 0) {
+                // прыжок: задача даёт нормальную анимацию
+                static float nextJump = 0.f;
+                const float nowSeconds = currentMs / 1000.f;
+                if (nowSeconds > nextJump) {
+                    nextJump = nowSeconds + 0.8f;
+                    TASK::TASK_JUMP(entity.handle, true, 0, 0);
+                }
+            } else if ((entity.motionFlags & 16) != 0) {
+                // стрельба: целимся-стреляем вперёд от педа
+                static float nextShot = 0.f;
+                const float nowSeconds = currentMs / 1000.f;
+                if (nowSeconds > nextShot) {
+                    nextShot = nowSeconds + 0.35f;
+
+                    const Vector3 target = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
+                        entity.handle, 0.f, 12.f, 0.2f);
+                    TASK::TASK_SHOOT_AT_COORD(entity.handle, target.x, target.y, target.z, 800, 0);
+                }
             } else if (distanceSquared > 0.25f) {    // идёт
                 // скорость берём из реальной скорости игрока (MOVE_SPEED, §3.2)
                 const gmp::Vec3 snapshotVelocity = entity.ring.Newest().velocity;
@@ -214,6 +233,13 @@ void EntityMap::SetAppearance(uint64_t netId, std::vector<uint8_t> appearance) {
     if (entity.handle != 0 && ENTITY::DOES_ENTITY_EXIST(entity.handle)) {
         ApplyAppearance(entity);
     }
+}
+
+void EntityMap::SetMotionFlags(uint64_t netId, uint8_t flags) {
+    const auto it = entities_.find(netId);
+    if (it == entities_.end()) return;
+
+    it->second.motionFlags = flags;
 }
 
 void EntityMap::Clear() {
