@@ -5,11 +5,10 @@
 namespace polygon {
 
 void PauseController::Tick() const {
-    // 1. Блокируем кнопки паузы (P и ESC). Игра не видит нажатия,
-    //    поэтому её собственный сценарий остановки мира не запускается.
+    // 1. Блокируем только паузу (P и ESC). Контроль 30 трогать нельзя:
+    //    это INPUT_MOVE_LR — движение влево/вправо (A/D).
     PAD::DISABLE_CONTROL_ACTION(0, 199, true);
     PAD::DISABLE_CONTROL_ACTION(0, 200, true);
-    PAD::DISABLE_CONTROL_ACTION(0, 30, true);   // INPUT_FRONTEND_PAUSE из лобби
 
     // 2. Если пауза всё же включилась (другим модом) — гасим её.
     //    ACTIVATE_FRONTEND_MENU намеренно не вызываем: в нашей сборке

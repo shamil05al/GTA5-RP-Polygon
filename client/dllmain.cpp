@@ -58,6 +58,10 @@ constexpr double kStateInterval = 0.033;  // 30 Гц: меньше задерж�
 polygon::GnsClient g_client;
 polygon::EntityMap g_entities;
 
+/// Точка появления из рукопожатия — нужна для респавна без ожидания сервера
+gmp::Vec3 g_spawnPoint{205.f, -800.f, 30.5f};
+float g_spawnHeading = 0.f;
+
 bool g_authenticated = false;
 bool g_worldSuppressed = false;
 double g_nextState = 0.0;
@@ -73,7 +77,6 @@ polygon::DebugOverlay g_overlay;
 std::string g_playerName = "Player";
 std::string g_ticket;          ///< токен аккаунта из лаунчера
 Vector3 g_spawn{};
-float g_spawnHeading = 0.f;
 bool g_hasSpawn = false;
 float g_spawnApplyUntil = 0.f;
 std::unordered_map<uint64_t, std::string> g_playerNames;
@@ -368,6 +371,16 @@ void ReportDeathIfNeeded() {
 
     g_client.Send(buffer.data(), buffer.size(), true);
     Log("[клиент] сообщил о смерти");
+
+    // Поднимаем себя СРАЗУ на клиенте: иначе игра успевает уйти
+    // в чёрный экран загрузки и висит там.
+    NETWORK::NETWORK_RESURRECT_LOCAL_PLAYER(g_spawnPoint.x, g_spawnPoint.y, g_spawnPoint.z,
+                                            g_spawnHeading, FALSE, FALSE, 0);
+
+    PED::CLEAR_PED_BLOOD_DAMAGE(player);
+    ENTITY::SET_ENTITY_HEALTH(player, 200, 0);
+    Log("[клиент] поднялся сам на %.1f %.1f %.1f", g_spawnPoint.x, g_spawnPoint.y,
+        g_spawnPoint.z);
 }
 
 void SendMyState() {
@@ -615,6 +628,8 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
             if (!reader.Failed()) {
                 g_spawnQueue.SetSpawn(spawnPoint, spawnHeading, static_cast<float>(NowSeconds()));
+                g_spawnPoint = spawnPoint;
+                g_spawnHeading = spawnHeading;
                 Log("[клиент] точка появления: %.1f %.1f %.1f", spawnPoint.x, spawnPoint.y, spawnPoint.z);
             }
         }
