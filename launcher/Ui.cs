@@ -79,31 +79,38 @@ namespace PolygonLauncher
         protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
 
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            ApplyRegion();
+        }
+
+        /// <summary>
+        /// Скругление делаем через Region: углы реально обрезаются, поэтому
+        /// под кнопкой видно фон родителя (в том числе градиент баннера).
+        /// </summary>
+        private void ApplyRegion()
+        {
+            if (Width <= 0 || Height <= 0) return;
+
+            using var path = Rounded(new Rectangle(0, 0, Width, Height), Radius);
+            Region = new Region(path);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
-            // заливаем фон родителя: иначе сквозь скругления просвечивают артефакты
-            e.Graphics.Clear(Parent?.BackColor ?? BackColor);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-
-            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            using var path = Rounded(rect, Radius);
 
             var fill = Enabled
                 ? (_pressed ? PressedColor : (_hover ? HoverColor : NormalColor))
                 : Color.FromArgb(30, 33, 43);
 
-            using var brush = new SolidBrush(fill);
-            e.Graphics.FillPath(brush, path);
-
-            if (BorderColor.A > 0)
-            {
-                using var pen = new Pen(BorderColor);
-                e.Graphics.DrawPath(pen, path);
-            }
+            using (var brush = new SolidBrush(fill))
+                e.Graphics.FillRectangle(brush, ClientRectangle);
 
             TextRenderer.DrawText(e.Graphics, Text, new Font("Segoe UI", 9.5f,
                     Bold ? FontStyle.Bold : FontStyle.Regular),
-                rect, Enabled ? ForeColor : Color.FromArgb(100, 110, 130),
+                ClientRectangle, Enabled ? ForeColor : Color.FromArgb(100, 110, 130),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 

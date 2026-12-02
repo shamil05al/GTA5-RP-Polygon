@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Reflection;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -86,9 +87,18 @@ namespace PolygonLauncher
 
         // ------------------------------------------------------------- сайдбар
 
+        /// <summary>Двойная буферизация: иначе на скруглённых кнопках остаются артефакты.</summary>
+        private static void EnableDoubleBuffering(Control control)
+        {
+            typeof(Control)
+                .GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?.SetValue(control, true);
+        }
+
         private void BuildSidebar()
         {
             var sidebar = new Panel { BackColor = SidebarBg, Dock = DockStyle.Left, Width = 220 };
+            EnableDoubleBuffering(sidebar);
             Controls.Add(sidebar);
 
             var logo = new Label
@@ -176,6 +186,7 @@ namespace PolygonLauncher
                 // явные границы: Dock=Fill заезжал под сайдбар
                 page.SetBounds(220, 0, 760, 620);
                 page.BackColor = Bg;
+                EnableDoubleBuffering(page);
                 Controls.Add(page);
             }
 
