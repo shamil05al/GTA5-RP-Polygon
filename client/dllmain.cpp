@@ -25,6 +25,7 @@
 #include "entity_map.h"
 #include "hardening/pause_controller.h"
 #include "hardening/population_suppressor.h"
+#include "hardening/death_interceptor.h"
 #include "ui/debug_overlay.h"
 #include "world/spawn_queue.h"
 #include "shv_bridge.h"
@@ -65,6 +66,7 @@ uint32_t g_tick = 0;
 std::string g_serverHost = "127.0.0.1";
 uint16_t g_serverPort = 4499;
 polygon::PauseController g_pauseController;
+polygon::DeathInterceptor g_deathInterceptor;
 polygon::PopulationSuppressor g_suppressor;
 polygon::SpawnQueue g_spawnQueue;
 polygon::DebugOverlay g_overlay;
@@ -792,8 +794,12 @@ static void scriptMain() {
             g_appearanceSent = true;
         }
 
-        g_suppressor.Tick();
-        g_pauseController.Tick();
+        static bool deathInit = false;
+    if (!deathInit) { deathInit = true; g_deathInterceptor.Initialize(); }
+
+    g_suppressor.Tick();
+        g_deathInterceptor.Tick();
+    g_pauseController.Tick();
         ApplyWorldClock();
         g_spawnQueue.Tick(now);
 

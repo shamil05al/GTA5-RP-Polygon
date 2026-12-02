@@ -139,6 +139,7 @@ if (BUILD_CLIENT)
         client/world/entity_map.cpp
         client/world/spawn_queue.cpp
         client/hardening/pause_controller.cpp
+    client/hardening/death_interceptor.cpp
         client/hardening/population_suppressor.cpp
         client/ui/debug_overlay.cpp
     )
