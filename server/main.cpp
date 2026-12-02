@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -37,6 +38,7 @@ namespace {
 
 /// Типы сообщений прикладного уровня (совпадают с PacketType из shared/protocol.h).
 constexpr uint16_t kHandshake = 1;
+constexpr uint16_t kServerInfo = 37;
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
@@ -150,7 +152,12 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.3.4", "0.3.4");
+    http.SetVersions("0.3.6", "0.3.6");
+    http.SetStatusProvider([&connections]() {
+        std::ostringstream json;
+        json << "{\"players\":" << connections.Count() << "}";
+        return json.str();
+    });
     if (http.Start(4567, "public")) Log("HTTP для лаунчера: порт 4567");
     else Log("HTTP не удалось поднять (порт 4567 занят?)");
 
@@ -286,6 +293,7 @@ int main(int /*argc*/, char** /*argv*/) {
         const double deltaSeconds = std::chrono::duration<double>(now - previous).count();
         previous = now;
 
+        static double infoAccumulator = 0.0;
         snapshotAccumulator += deltaSeconds;
         interestAccumulator += deltaSeconds;
 
@@ -327,6 +335,22 @@ int main(int /*argc*/, char** /*argv*/) {
                 EncodeSnapshot(snapshot, buffer);
 
                 server.Send(session->connection, buffer.data(), buffer.size(), false);
+            }
+        }
+
+        // раз в секунду сообщаем клиентам, сколько игроков онлайн (для HUD)
+        infoAccumulator += deltaSeconds;
+        if (infoAccumulator >= 1.0) {
+            infoAccumulator = 0.0;
+
+            std::vector<uint8_t> infoBuffer;
+            ByteWriter infoWriter(infoBuffer);
+            infoWriter.U16(kServerInfo);
+            infoWriter.U16(static_cast<uint16_t>(connections.Count()));
+
+            for (ClientSession* session : connections.All()) {
+                if (session->state != SessionState::Spawned) continue;
+                server.Send(session->connection, infoBuffer.data(), infoBuffer.size(), false);
             }
         }
 

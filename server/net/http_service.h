@@ -5,6 +5,7 @@
 // Нужен, чтобы лаунчер мог проверить версии и скачать обновление.
 //
 #include <atomic>
+#include <functional>
 #include <cstdint>
 #include <string>
 #include <thread>
@@ -27,6 +28,9 @@ public:
     /// Версия лаунчера и клиента, которые отдаются в /api/version.
     void SetVersions(std::string launcher, std::string client);
 
+    /// Дополнительные данные для /api/status (онлайн и т.п.).
+    void SetStatusProvider(std::function<std::string()> provider);
+
 private:
     void Run();
     void Handle(int clientSocket);
@@ -39,6 +43,7 @@ private:
     uint16_t port_ = 0;
     std::string rootDir_;
 
+    std::function<std::string()> statusProvider_;
     mutable std::string launcherVersion_ = "0.0.0";
     mutable std::string clientVersion_ = "0.0.0";
 };

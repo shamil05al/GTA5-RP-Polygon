@@ -106,6 +106,10 @@ void HttpService::SetVersions(std::string launcher, std::string client) {
     clientVersion_ = std::move(client);
 }
 
+void HttpService::SetStatusProvider(std::function<std::string()> provider) {
+    statusProvider_ = std::move(provider);
+}
+
 std::string HttpService::BuildVersionJson() const {
     std::ostringstream json;
     json << "{\"launcher\":\"" << launcherVersion_ << "\","
@@ -152,6 +156,12 @@ void HttpService::Handle(int socket) {
 
     if (path == "/api/version") {
         SendText(static_cast<SocketType>(socket), 200, BuildVersionJson(), "application/json");
+        return;
+    }
+
+    if (path == "/api/status") {
+        const std::string body = statusProvider_ ? statusProvider_() : "{}";
+        SendText(static_cast<SocketType>(socket), 200, body, "application/json");
         return;
     }
 

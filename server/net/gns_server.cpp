@@ -27,9 +27,10 @@ bool GnsServer::Start(uint16_t port, NetCallbacks callbacks, std::string& error)
     callbacks_ = std::move(callbacks);
     port_ = port;
 
+    // Явный IPv4: клиенты подключаются по 192.168.x.x, тогда как неопределённый
+    // адрес у SteamNetworkingSockets даёт IPv6-сокет
     SteamNetworkingIPAddr address;
-    address.Clear();
-    address.m_port = port;
+    address.SetIPv4(0, port);   // 0.0.0.0 — слушаем все интерфейсы по IPv4
 
     listenSocket_ = SteamNetworkingSockets()->CreateListenSocketIP(address, 0, nullptr);
     if (listenSocket_ == k_HSteamListenSocket_Invalid) {

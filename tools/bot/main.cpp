@@ -57,7 +57,8 @@ int main(int argc, char** argv) {
 
     SteamNetworkingIPAddr address;
     address.Clear();
-    address.ParseString("127.0.0.1");
+    const std::string host = argc > 5 ? argv[5] : "127.0.0.1";
+    address.ParseString(host.c_str());
     address.m_port = 4499;
 
     const HSteamNetConnection connection = sockets->ConnectByIPAddress(address, 0, nullptr);
@@ -66,7 +67,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    Log("[%s] подключаюсь к 127.0.0.1:4499", name.c_str());
+    Log("[%s] подключаюсь к %s:4499", name.c_str(), host.c_str());
 
     bool connected = false;
     bool authenticated = false;

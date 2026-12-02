@@ -34,6 +34,7 @@ enum class PacketType : uint8_t {
     RequestSpawn = 34,
     Correction = 35,
     Heartbeat = 36,
+    ServerInfo = 37,
 };
 
 /// Канал доставки: определяет, как отправлять пакет.

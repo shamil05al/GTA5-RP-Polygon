@@ -30,6 +30,7 @@ constexpr uint16_t kHandshake = 1;
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
+constexpr uint16_t kServerInfo = 37;
 
 constexpr double kStateInterval = 0.05;   // 20 Гц
 
@@ -44,6 +45,8 @@ uint32_t g_tick = 0;
 std::string g_serverHost = "127.0.0.1";
 uint16_t g_serverPort = 4499;
 std::string g_playerName = "Player";
+int g_onlinePlayers = -1;      // -1 = ещё не знаем
+bool g_serverAlive = false;
 bool g_autoTeleport = false;
 
 std::chrono::steady_clock::time_point g_start = std::chrono::steady_clock::now();
@@ -203,6 +206,12 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
     gmp::ByteReader reader(payload.data(), payload.size());
     const uint16_t type = reader.U16();
 
+    if (type == kServerInfo) {
+        g_onlinePlayers = static_cast<int>(reader.U16());
+        g_serverAlive = true;
+        return;
+    }
+
     if (type == kHandshakeResult) {
         const uint8_t status = reader.U8();
         const uint64_t myEntity = reader.U64();
@@ -233,7 +242,29 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
 }  // namespace
 
-void scriptMain() {
+// Состояние нашего сервера в углу экрана: видно, что клиент жив и видит сервер.
+void DrawServerHud() {
+    if (!g_authenticated) return;
+
+    char line[128];
+    if (g_onlinePlayers < 0) {
+        std::snprintf(line, sizeof(line), "Polygon RP  |  подключено");
+    } else {
+        std::snprintf(line, sizeof(line), "Polygon RP  |  онлайн %d", g_onlinePlayers);
+    }
+
+    HUD::SET_TEXT_FONT(4);
+    HUD::SET_TEXT_SCALE(0.0f, 0.32f);
+    HUD::SET_TEXT_COLOUR(255, 255, 255, 215);
+    HUD::SET_TEXT_RIGHT_JUSTIFY(TRUE);
+    HUD::SET_TEXT_WRAP(0.0f, 0.985f);
+    HUD::SET_TEXT_OUTLINE();
+    HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT("STRING");
+    HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(line);
+    HUD::END_TEXT_COMMAND_DISPLAY_TEXT(0.985f, 0.012f, 0);
+}
+
+static void scriptMain() {
     Log("[клиент] старт");
     LoadConfig();
 
@@ -242,6 +273,7 @@ void scriptMain() {
     g_client.Connect(g_serverHost, g_serverPort);
 
     bool handshakeSent = false;
+    float handshakeSentAt = 0.f;
 
     while (true) {
         const float now = static_cast<float>(NowSeconds());
@@ -263,6 +295,16 @@ void scriptMain() {
         if (!handshakeSent) {
             SendHandshake();
             handshakeSent = true;
+            handshakeSentAt = now;
+        }
+
+        // сервер молчит — это самая частая причина "не подключился"
+        if (!g_authenticated && handshakeSent && now - handshakeSentAt > 5.f) {
+            static bool warned = false;
+            if (!warned) {
+                warned = true;
+                Log("[клиент] сервер не ответил за 5 с — проверь адрес, порт и файрвол");
+            }
         }
 
         if (g_authenticated) {
@@ -284,6 +326,7 @@ void scriptMain() {
         }
 
         KeepWorldSuppressed();
+        DrawServerHud();
 
         // F7 — тестовый телепорт в зону заглушек (для проверки синхры)
         if (GetAsyncKeyState(VK_F7) & 0x8000) {

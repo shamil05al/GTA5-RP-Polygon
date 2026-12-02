@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using System.Drawing;
@@ -18,7 +19,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.3.4";
+        private const string LauncherVersion = "0.3.6";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -51,7 +52,9 @@ namespace PolygonLauncher
         };
 
         // скрытые настройки соединения
-        private string _serverIp = "192.168.200.200";
+        // адрес сервера зашит в лаунчер: игрок его не видит и не может испортить
+        private const string DefaultServerIp = "192.168.200.200";
+        private string _serverIp = DefaultServerIp;
         private int _serverPort = 4499;
         private int _httpPort = 4567;
 
@@ -96,6 +99,11 @@ namespace PolygonLauncher
             ShowPage(_pageHome, _navHome);
             RefreshClientStatus();
             _ = CheckServerAsync();
+
+            // статус сервера и онлайн обновляем сами
+            var timer = new System.Windows.Forms.Timer { Interval = 10000 };
+            timer.Tick += async (_, _) => await CheckServerAsync();
+            timer.Start();
         }
 
         // ------------------------------------------------------------- сайдбар
@@ -470,9 +478,16 @@ namespace PolygonLauncher
                 }
             }
 
+            // 127.0.0.1 в конфиге — почти всегда след старой версии:
+            // клиент подключался к самому себе и не мог достучаться до сервера
+            if (_serverIp.Length == 0 || _serverIp == "127.0.0.1" || _serverIp == "localhost")
+            {
+                _serverIp = DefaultServerIp;
+            }
+
             _gamePath.Text = gamePath;
             if (_playerName.Text.Length == 0) _playerName.Text = Environment.UserName;
-            if (!File.Exists(SettingsPath)) SaveSettings();
+            SaveSettings();
         }
 
         private void SaveSettings()
@@ -756,15 +771,39 @@ namespace PolygonLauncher
 
                 var client = document.RootElement.TryGetProperty("client", out var value) ? value.GetString() : null;
 
-                _serverStatus.Text = "●  сервер доступен";
-                _serverStatus.ForeColor = Good;
+                var online = await ReadOnlineAsync();
 
-                _heroStatus.Text = "●  сервер доступен" + (string.IsNullOrEmpty(client) ? "" : "  ·  клиент " + client);
+                _serverStatus.ForeColor = Good;
+                _serverStatus.Text = online < 0 ? "●  сервер доступен" : $"●  онлайн {online}";
+
+                var parts = new List<string> { "●  сервер доступен" };
+                if (online >= 0) parts.Add($"онлайн {online}");
+                if (!string.IsNullOrEmpty(client)) parts.Add("клиент " + client);
+
+                _heroStatus.Text = string.Join("  ·  ", parts);
                 _heroStatus.ForeColor = Color.FromArgb(134, 239, 172);
             }
             catch (Exception)
             {
                 SetOffline();
+            }
+        }
+
+        /// <summary>Сколько игроков сейчас на сервере. -1 — не удалось узнать.</summary>
+        private async Task<int> ReadOnlineAsync()
+        {
+            try
+            {
+                var json = await Http.GetStringAsync($"http://{_serverIp}:{_httpPort}/api/status");
+                using var document = JsonDocument.Parse(json);
+
+                return document.RootElement.TryGetProperty("players", out var value)
+                    ? value.GetInt32()
+                    : -1;
+            }
+            catch (Exception)
+            {
+                return -1;
             }
         }
 
