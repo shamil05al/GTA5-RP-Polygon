@@ -22,25 +22,56 @@ add_library(shared STATIC
 )
 target_include_directories(shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shared)
 
+# ------------------------------------------------------------- server_core
+# Ядро сервера без сетевых зависимостей: реестр, владение, видимость, снапшоты.
+# Собирается и тестируется независимо от GameNetworkingSockets.
+add_library(server_core STATIC
+    server/world/entity_registry.cpp
+    server/world/ownership_manager.cpp
+    server/world/interest_manager.cpp
+    server/sync/snapshot_builder.cpp
+)
+target_link_libraries(server_core PUBLIC shared)
+target_include_directories(server_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/server
+    ${CMAKE_CURRENT_SOURCE_DIR}/server/world
+    ${CMAKE_CURRENT_SOURCE_DIR}/server/sync
+    ${CMAKE_CURRENT_SOURCE_DIR}/server/config
+    ${CMAKE_CURRENT_SOURCE_DIR}/server/net
+    ${CMAKE_CURRENT_SOURCE_DIR}/server/auth
+)
+
+# --- конфиг требует nlohmann/json; без пакета просто не собираем этот файл
+find_package(nlohmann_json CONFIG QUIET)
+
+if (nlohmann_json_FOUND)
+    target_sources(server_core PRIVATE server/config/server_config.cpp)
+    target_link_libraries(server_core PUBLIC nlohmann_json::nlohmann_json)
+    message(STATUS "nlohmann/json найден — конфиг сервера включён")
+else()
+    message(STATUS "nlohmann/json не найден — server_config.cpp пропущен")
+endif()
+
 # ------------------------------------------------------------------- tests
 option(BUILD_TESTS "Build unit tests" ON)
 
 if (BUILD_TESTS)
     enable_testing()
 
-    # Catch2 через vcpkg; если пакета нет — тесты просто не собираются
     find_package(Catch2 3 QUIET)
 
     if (Catch2_FOUND)
-        set(TEST_SOURCES
+        add_executable(tests
             tests/test_quantize.cpp
             tests/test_codec.cpp
             tests/test_snapshot_ring.cpp
             tests/test_state_bag.cpp
+            tests/test_entity_registry.cpp
+            tests/test_interest.cpp
+            tests/test_ownership.cpp
         )
 
-        add_executable(tests ${TEST_SOURCES})
-        target_link_libraries(tests PRIVATE shared Catch2::Catch2WithMain)
+        target_link_libraries(tests PRIVATE shared server_core Catch2::Catch2WithMain)
 
         add_test(NAME unit COMMAND tests)
     else()
@@ -55,12 +86,14 @@ if (BUILD_SERVER)
     find_package(GameNetworkingSockets CONFIG QUIET)
 
     if (NOT GameNetworkingSockets_FOUND)
-        message(WARNING "GameNetworkingSockets не найден — сервер не собрать")
+        message(WARNING "GameNetworkingSockets не найден — сетевой сервер не собрать")
     else()
         add_executable(game_server
             server/main.cpp
+            server/net/gns_server.cpp
+            server/net/connection_manager.cpp
         )
-        target_link_libraries(game_server PRIVATE shared GameNetworkingSockets::GameNetworkingSockets)
+        target_link_libraries(game_server PRIVATE server_core GameNetworkingSockets::GameNetworkingSockets)
     endif()
 endif()
 

@@ -1,0 +1,33 @@
+{
+  "network": {
+    "port": 4499,
+    "maxClients": 200,
+    "appId": "PolygonRP"
+  },
+  "sync": {
+    "tickHz": 30,
+    "snapshotHz": 20,
+    "interestHz": 5,
+    "interpDelayMs": 120
+  },
+  "interest": {
+    "enterRadius": 400.0,
+    "exitRadius": 450.0,
+    "maxKnownPerClient": 2048
+  },
+  "ownership": {
+    "streamOwnerRadius": 250.0,
+    "migrationHysteresis": 50.0,
+    "vehicleExitGraceSeconds": 2.0,
+    "ownerTimeoutSeconds": 10.0
+  },
+  "auth": {
+    "ticketSecret": "",
+    "allowDevMode": true
+  },
+  "rateLimits": {
+    "rpcPerSecond": 30,
+    "spawnPerSecond": 2,
+    "snapshotPacketsPerSecond": 30
+  }
+}
