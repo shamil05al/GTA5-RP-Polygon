@@ -45,7 +45,14 @@ uint32_t g_tick = 0;
 std::string g_serverHost = "127.0.0.1";
 uint16_t g_serverPort = 4499;
 std::string g_playerName = "Player";
-int g_onlinePlayers = -1;      // -1 = ещё не знаем
+Vector3 g_spawn{};
+float g_spawnHeading = 0.f;
+bool g_hasSpawn = false;
+float g_spawnApplyUntil = 0.f;
+int g_onlinePlayers = -1;
+int g_worldHour = -1;
+int g_worldMinute = 0;
+bool g_hasWorldTime = false;      // -1 = ещё не знаем
 bool g_serverAlive = false;
 bool g_autoTeleport = false;
 
@@ -208,6 +215,16 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
     if (type == kServerInfo) {
         g_onlinePlayers = static_cast<int>(reader.U16());
+
+        const int hour = static_cast<int>(reader.U8());
+        const int minute = static_cast<int>(reader.U8());
+
+        if (!reader.Failed()) {
+            g_worldHour = hour;
+            g_worldMinute = minute;
+            g_hasWorldTime = true;
+        }
+
         g_serverAlive = true;
         return;
     }
@@ -215,6 +232,16 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
     if (type == kHandshakeResult) {
         const uint8_t status = reader.U8();
         const uint64_t myEntity = reader.U64();
+
+        // сервер присылает общую точку появления
+        if (status == 0 && !reader.Failed()) {
+            g_spawn.x = reader.Float();
+            g_spawn.y = reader.Float();
+            g_spawn.z = reader.Float();
+            g_spawnHeading = reader.Float();
+            g_hasSpawn = !reader.Failed();
+            g_spawnApplyUntil = static_cast<float>(NowSeconds()) + 8.f;
+        }
 
         g_authenticated = status == 0;
 
@@ -243,6 +270,39 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 }  // namespace
 
 // Состояние нашего сервера в углу экрана: видно, что клиент жив и видит сервер.
+// Ставим игрока в общую точку появления. Первые секунды после входа
+// повторяем — игра успевает вернуть персонажа на сюжетную позицию.
+// Единое время суток: без этого у каждого игрока свой цикл дня и ночи.
+void ApplyWorldTime() {
+    if (!g_hasWorldTime) return;
+
+    CLOCK::SET_CLOCK_TIME(g_worldHour, g_worldMinute, 0);
+    NETWORK::NETWORK_OVERRIDE_CLOCK_TIME(g_worldHour, g_worldMinute, 0);
+}
+void ApplySpawnPoint() {
+    if (!g_hasSpawn) return;
+
+    const float now = static_cast<float>(NowSeconds());
+    if (now > g_spawnApplyUntil) return;
+
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    if (player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) return;
+
+    const Vector3 position = ENTITY::GET_ENTITY_COORDS(player, true);
+    const float dx = position.x - g_spawn.x;
+    const float dy = position.y - g_spawn.y;
+    const float dz = position.z - g_spawn.z;
+
+    if (dx * dx + dy * dy + dz * dz < 4.f) return;   // уже на месте
+
+    if (ENTITY::IS_ENTITY_A_PED(player)) {
+        PED::SET_PED_COORDS_KEEP_VEHICLE(player, g_spawn.x, g_spawn.y, g_spawn.z);
+    } else {
+        ENTITY::SET_ENTITY_COORDS(player, g_spawn.x, g_spawn.y, g_spawn.z, false, false, false, true);
+    }
+
+    ENTITY::SET_ENTITY_HEADING(player, g_spawnHeading);
+}
 void DrawServerHud() {
     if (!g_authenticated) return;
 
@@ -326,6 +386,8 @@ static void scriptMain() {
         }
 
         KeepWorldSuppressed();
+        ApplyWorldTime();
+        ApplySpawnPoint();
         DrawServerHud();
 
         // F7 — тестовый телепорт в зону заглушек (для проверки синхры)

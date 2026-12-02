@@ -43,6 +43,16 @@ constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
 
+// общая точка спавна: парковка у Легиона
+constexpr float kSpawnX = 205.f;
+constexpr float kSpawnY = -800.f;
+constexpr float kSpawnZ = 30.f;
+constexpr float kSpawnHeading = 0.f;
+
+// единое время суток на сервере
+constexpr int kWorldHour = 12;
+constexpr int kWorldMinute = 0;
+
 constexpr uint8_t kAuthOk = 0;
 constexpr uint8_t kAuthBadVersion = 1;
 constexpr uint8_t kAuthBadTicket = 2;
@@ -152,7 +162,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.3.8", "0.3.8");
+    http.SetVersions("0.3.9", "0.3.9");
     http.SetStatusProvider([&connections]() {
         std::ostringstream json;
         json << "{\"players\":" << connections.Count() << "}";
@@ -242,6 +252,14 @@ int main(int /*argc*/, char** /*argv*/) {
                     writer.U16(kHandshakeResult);
                     writer.U8(kAuthOk);
                     writer.U64(netId.id);
+
+                    // точка появления: все заходят на парковку у Легиона,
+                    // а не туда, где сохранился сюжетный режим
+                    writer.Float(kSpawnX);
+                    writer.Float(kSpawnY);
+                    writer.Float(kSpawnZ);
+                    writer.Float(kSpawnHeading);
+
                     server.Send(packet.connection, response.data(), response.size(), true);
                 }
 
@@ -347,6 +365,10 @@ int main(int /*argc*/, char** /*argv*/) {
             ByteWriter infoWriter(infoBuffer);
             infoWriter.U16(kServerInfo);
             infoWriter.U16(static_cast<uint16_t>(connections.Count()));
+
+            // единое время суток для всех: клиенты выставляют его себе
+            infoWriter.U8(static_cast<uint8_t>(kWorldHour));
+            infoWriter.U8(static_cast<uint8_t>(kWorldMinute));
 
             for (ClientSession* session : connections.All()) {
                 if (session->state != SessionState::Spawned) continue;
