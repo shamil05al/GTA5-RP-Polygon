@@ -30,11 +30,9 @@ void DeathInterceptor::Tick() const {
     const Ped player = PLAYER::PLAYER_PED_ID();
     if (player == 0 || ENTITY::DOES_ENTITY_EXIST(player) == FALSE) return;
 
-    // Пед не должен исчезнуть из мира: если здоровье на нуле, держим 1,
-    // пока сервер не пришлёт респавн.
-    if (PED::IS_PED_DEAD_OR_DYING(player, true) != FALSE) {
-        ENTITY::SET_ENTITY_HEALTH(player, 1, 0);
-    }
+    // ВАЖНО: здоровье НЕ поднимаем. Если держать педа на 1 HP, смерть
+    // никогда не завершается, и игра висит на загрузке. Пусть умрёт —
+    // сервер пришлёт респавн, а NETWORK_RESURRECT_LOCAL_PLAYER поднимет.
 }
 
 }  // namespace polygon
