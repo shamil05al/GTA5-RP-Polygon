@@ -26,7 +26,13 @@
 #include "entity_registry.h"
 #include "gns_server.h"
 #include "http_service.h"
+
 #include "http_service.h"
+
+#if __has_include(<sqlite3.h>)
+#include "sqlite_persistence_provider.h"
+#define POLYGON_HAS_SQLITE 1
+#endif
 #include "interest_manager.h"
 #include "ownership_manager.h"
 #include "server_config.h"
@@ -165,6 +171,18 @@ int main(int /*argc*/, char** /*argv*/) {
     auto validator = std::make_shared<DevTicketValidator>();
     ConnectionManager connections(validator, config.network.maxClients);
 
+    // Персистентность персонажей (ТЗ §3.5): SQLite для dev
+    std::shared_ptr<IPersistenceProvider> persistence;
+
+#ifdef POLYGON_HAS_SQLITE
+    auto sqliteStore = std::make_shared<SqlitePersistenceProvider>();
+    if (sqliteStore->Open("characters.db")) {
+        persistence = sqliteStore;
+    } else {
+        Log("[db] персонажи не сохраняются");
+    }
+#endif
+
     EntityRegistry registry;
     OwnershipManager ownership(config.ownership);
     InterestManager interest(InterestConfig{config.interest.enterRadius, config.interest.exitRadius,
@@ -207,7 +225,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.6.7", "0.6.7");
+    http.SetVersions("0.7.0", "0.7.0");
     http.SetStatusProvider([&connections]() {
         std::ostringstream json;
         json << "{\"players\":" << connections.Count() << "}";
@@ -300,10 +318,33 @@ int main(int /*argc*/, char** /*argv*/) {
 
                     // точка появления: все заходят на парковку у Легиона,
                     // а не туда, где сохранился сюжетный режим
-                    writer.Float(config.world.spawnX);
-                    writer.Float(config.world.spawnY);
-                    writer.Float(config.world.spawnZ);
-                    writer.Float(config.world.spawnHeading);
+                    // ТЗ §3.5: если персонаж уже есть в базе — заходим туда, где вышли
+                    Vec3 spawnPoint(config.world.spawnX, config.world.spawnY, config.world.spawnZ);
+                    float spawnHeading = config.world.spawnHeading;
+
+                    if (persistence) {
+                        std::optional<PlayerSession> saved;
+
+#ifdef POLYGON_HAS_SQLITE
+                        saved = sqliteStore->LoadByName(session->displayName);
+#endif
+
+                        if (saved.has_value() && saved->valid) {
+                            spawnPoint = saved->position;
+                            spawnHeading = saved->heading;
+
+                            Log("персонаж %s из базы: %.1f %.1f %.1f, денег %lld",
+                                saved->displayName.c_str(), spawnPoint.x, spawnPoint.y, spawnPoint.z,
+                                static_cast<long long>(saved->cash + saved->bank));
+                        } else {
+                            Log("персонаж %s новый — спавн на парковке", session->displayName.c_str());
+                        }
+                    }
+
+                    writer.Float(spawnPoint.x);
+                    writer.Float(spawnPoint.y);
+                    writer.Float(spawnPoint.z);
+                    writer.Float(spawnHeading);
 
                     server.Send(packet.connection, response.data(), response.size(), true);
                 }
@@ -522,6 +563,27 @@ int main(int /*argc*/, char** /*argv*/) {
             BroadcastStateBagDelta(server, connections, entityIt->second, StateKey::AnimationState,
                                    StateValue{static_cast<int32_t>(session->motionFlags)}, tick);
         }
+        // раз в 10 секунд сохраняем персонажей (ТЗ §3.5)
+        static double saveAccumulator = 0.0;
+        saveAccumulator += deltaSeconds;
+
+        if (saveAccumulator >= 10.0 && persistence) {
+            saveAccumulator = 0.0;
+
+            for (ClientSession* session : connections.All()) {
+                if (session->state != SessionState::Spawned) continue;
+
+                PlayerSession data;
+                data.displayName = session->displayName;
+                data.position = session->position;
+                data.heading = session->heading;
+                data.clothes = session->appearance;
+                data.valid = true;
+
+                persistence->SavePlayerSession(session->clientId, data);
+            }
+        }
+
         // раз в секунду сообщаем клиентам онлайн и время суток (для HUD)
         infoAccumulator += deltaSeconds;
         if (infoAccumulator >= 1.0) {

@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "math_types.h"
 
@@ -25,6 +26,9 @@ struct PlayerSession {
     float heading = 0.f;
     int32_t health = 100;
     int32_t armour = 0;
+
+    /// CLOTHES_HASH (§3.2): 4 байта на компонент (id, drawable, texture, palette).
+    std::vector<uint8_t> clothes;
 
     int64_t cash = 0;
     int64_t bank = 0;

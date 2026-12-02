@@ -32,6 +32,18 @@ add_library(server_core STATIC
     server/sync/snapshot_builder.cpp
     server/net/connection_manager.cpp
 )
+
+# Персистентность персонажей (ТЗ §3.5): SQLite для dev, интерфейс готов под Postgres.
+find_package(unofficial-sqlite3 CONFIG QUIET)
+
+if (unofficial-sqlite3_FOUND)
+    target_sources(server_core PRIVATE server/persistence/sqlite_persistence_provider.cpp)
+    target_link_libraries(server_core PUBLIC unofficial::sqlite3::sqlite3)
+    message(STATUS "sqlite3 найден — персонажи сохраняются в файл БД")
+else()
+    message(STATUS "sqlite3 не найден — персонажи не сохраняются")
+endif()
+
 target_link_libraries(server_core PUBLIC shared)
 target_include_directories(server_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/server
@@ -40,6 +52,7 @@ target_include_directories(server_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/server/config
     ${CMAKE_CURRENT_SOURCE_DIR}/server/net
     ${CMAKE_CURRENT_SOURCE_DIR}/server/auth
+    ${CMAKE_CURRENT_SOURCE_DIR}/server/persistence
 )
 
 # --- конфиг требует nlohmann/json; без пакета просто не собираем этот файл
