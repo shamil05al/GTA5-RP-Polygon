@@ -361,7 +361,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.28", "0.9.28");
+    http.SetVersions("0.9.29", "0.9.29");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -555,6 +555,19 @@ int main(int /*argc*/, char** /*argv*/) {
                     // Сервер обязан знать, откуда игрок начал: иначе первый же
                     // пакет состояния выглядит как телепорт из нуля координат
                     session->position = spawnPoint;
+
+                    // §3.2 NameTag: имя персонажа сразу всем, не ждём RPC
+                    {
+                        std::array<uint8_t, 32> nameBytes{};
+                        const size_t nameLength =
+                            std::min(session->displayName.size(), nameBytes.size());
+                        std::copy_n(session->displayName.begin(), nameLength, nameBytes.begin());
+
+                        BroadcastStateBagDelta(server, connections, netId.id, StateKey::NameTag,
+                                               StateValue{nameBytes}, tick);
+
+                        Log("имя для других: %s", session->displayName.c_str());
+                    }
                     session->heading = spawnHeading;
                     session->lastMoveSeconds = uptimeSeconds;
                     session->spawnSeconds = uptimeSeconds;
@@ -619,6 +632,7 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 Log("игрок %s вошёл (clientId %u, сущность %llu)", session->displayName.c_str(),
                     session->clientId, static_cast<unsigned long long>(netId.id));
+
                 continue;
             }
 
