@@ -170,13 +170,14 @@ void SqlitePersistenceProvider::SavePlayerSession(uint64_t userId, const PlayerS
     // ТЗ §3.5: персонаж определяется по нику; userId уточняет владельца
     constexpr const char* kQuery =
         "INSERT INTO characters (user_id, name, pos_x, pos_y, pos_z, heading, health, armor,"
-        " cash, bank, updated_at)"
-        " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, strftime('%s','now'))"
+        " cash, bank, clothes, updated_at)"
+        " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, strftime('%s','now'))"
         " ON CONFLICT(name) DO UPDATE SET"
         "   user_id = excluded.user_id,"
         "   pos_x = excluded.pos_x, pos_y = excluded.pos_y, pos_z = excluded.pos_z,"
         "   heading = excluded.heading, health = excluded.health, armor = excluded.armor,"
-        "   cash = excluded.cash, bank = excluded.bank, updated_at = excluded.updated_at";
+        "   cash = excluded.cash, bank = excluded.bank, clothes = excluded.clothes,"
+        "   updated_at = excluded.updated_at";
 
     sqlite3_stmt* statement = nullptr;
 
@@ -195,6 +196,14 @@ void SqlitePersistenceProvider::SavePlayerSession(uint64_t userId, const PlayerS
     sqlite3_bind_int(statement, 8, session.armour);
     sqlite3_bind_int64(statement, 9, session.cash);
     sqlite3_bind_int64(statement, 10, session.bank);
+
+    // §3.5: одежда — BLOB (4 байта на компонент), иначе при входе нечего показать
+    if (session.clothes.empty()) {
+        sqlite3_bind_null(statement, 11);
+    } else {
+        sqlite3_bind_blob(statement, 11, session.clothes.data(),
+                          static_cast<int>(session.clothes.size()), SQLITE_TRANSIENT);
+    }
 
     if (sqlite3_step(statement) != SQLITE_DONE) {
         Log("[db] персонаж %s не сохранён: %s", session.displayName.c_str(), sqlite3_errmsg(db_));
