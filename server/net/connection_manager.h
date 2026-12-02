@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "i_ticket_validator.h"
@@ -44,6 +45,9 @@ struct ClientSession {
 
     /// CLOTHES_HASH: пары component/drawable/texture/palette.
     std::vector<uint8_t> appearance;
+
+    /// Сущности, о которых клиент уже получил EntityCreate (BAN-2).
+    std::unordered_set<uint64_t> knownEntities;
 
     bool vehicleMode = false;
     uint64_t vehicleEntityId = 0;

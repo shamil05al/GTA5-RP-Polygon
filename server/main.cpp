@@ -49,6 +49,8 @@ namespace {
 /// Типы сообщений прикладного уровня (совпадают с PacketType из shared/protocol.h).
 constexpr uint16_t kHandshake = 1;
 constexpr uint16_t kServerInfo = 37;
+constexpr uint16_t kEntityCreate = 3;
+constexpr uint16_t kEntityDestroy = 4;
 constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
@@ -238,7 +240,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.8.2", "0.8.2");
+    http.SetVersions("0.9.0", "0.9.0");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -601,6 +603,28 @@ int main(int /*argc*/, char** /*argv*/) {
                     }
                 }
 
+                // BAN-2: сначала EntityCreate на всё новое, потом снапшоты
+                for (const auto& entityPair : registry.Map()) {
+                    if (!interest.Knows(session->clientId, entityPair.first)) continue;
+                    if (session->knownEntities.count(entityPair.first) != 0) continue;
+
+                    const NetEntity& entity = entityPair.second;
+
+                    std::vector<uint8_t> createBuffer;
+                    ByteWriter createWriter(createBuffer);
+                    createWriter.U16(kEntityCreate);
+                    createWriter.U64(entity.netId.id);
+                    createWriter.U8(static_cast<uint8_t>(entity.type));
+                    createWriter.U32(entity.modelHash);
+                    createWriter.Float(entity.position.x);
+                    createWriter.Float(entity.position.y);
+                    createWriter.Float(entity.position.z);
+                    createWriter.Float(entity.heading);
+
+                    server.Send(session->connection, createBuffer.data(), createBuffer.size(), true);
+                    session->knownEntities.insert(entityPair.first);
+                }
+
                 builder.Build(registry, known, session->position, tick, snapshot);
 
                 std::vector<uint8_t> buffer;
@@ -653,6 +677,32 @@ int main(int /*argc*/, char** /*argv*/) {
             }
         }
 
+        // Серверные НПЦ ходят по кругу: так видно, что синхронизация живая (§2.6)
+        {
+            static double npcAccumulator = 0.0;
+            static float npcAngle = 0.f;
+            npcAccumulator += deltaSeconds;
+
+            if (npcAccumulator >= 0.05) {
+                npcAccumulator = 0.0;
+                npcAngle += 0.02f;
+
+                for (const auto& entityPair : registry.Map()) {
+                    NetEntity& entity = const_cast<NetEntity&>(entityPair.second);
+
+                    if (entity.type != EntityType::PlayerPed && entity.type != EntityType::Ped) continue;
+                    if (entity.authority != AuthorityMode::StaticFrozen) continue;
+
+                    const float radius = 6.f;
+                    const Vec3 next(entity.position.x + std::cos(npcAngle) * 0.08f,
+                                    entity.position.y + std::sin(npcAngle) * 0.08f,
+                                    entity.position.z);
+
+                    registry.ApplyState(entity.netId.id, entity.netId.generation, next,
+                                        entity.rotation, Vec3(), tick);
+                }
+            }
+        }
         // раз в секунду сообщаем клиентам онлайн и время суток (для HUD)
         infoAccumulator += deltaSeconds;
         if (infoAccumulator >= 1.0) {

@@ -39,6 +39,8 @@ constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
 constexpr uint16_t kServerInfo = 37;
+constexpr uint16_t kEntityCreate = 3;
+constexpr uint16_t kEntityDestroy = 4;
 constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
@@ -283,6 +285,31 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
     gmp::ByteReader reader(payload.data(), payload.size());
     const uint16_t type = reader.U16();
+
+    if (type == kEntityCreate) {
+        // ТЗ §6 / BAN-2: сущность создаётся только после EntityCreate
+        const uint64_t entityId = reader.U64();
+        const uint8_t entityType = reader.U8();
+        const uint32_t modelHash = reader.U32();
+
+        const float x = reader.Float();
+        const float y = reader.Float();
+        const float z = reader.Float();
+        const float heading = reader.Float();
+
+        if (reader.Failed()) return;
+
+        g_entities.CreateFromServer(entityId, entityType, modelHash,
+                                    gmp::Vec3(x, y, z), heading,
+                                    static_cast<float>(NowSeconds()));
+        return;
+    }
+
+    if (type == kEntityDestroy) {
+        const uint64_t entityId = reader.U64();
+        if (!reader.Failed()) g_entities.DestroyFromServer(entityId);
+        return;
+    }
 
     if (type == kStateBag) {
         const uint16_t count = reader.U16();

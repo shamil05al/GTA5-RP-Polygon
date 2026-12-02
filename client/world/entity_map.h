@@ -66,6 +66,13 @@ public:
     /// CLOTHES_HASH от сервера (§3.2): переодевает педа сразу или при создании.
     void SetAppearance(uint64_t netId, std::vector<uint8_t> appearance);
 
+    /// ТЗ §6: создание сущности приходит отдельным пакетом EntityCreate.
+    void CreateFromServer(uint64_t entityId, int type, uint32_t modelHash,
+                          const gmp::Vec3& position, float heading, float nowSeconds);
+
+    /// Удаление по EntityDestroy.
+    void DestroyFromServer(uint64_t entityId);
+
     /// ANIMATION_STATE (§3.2): прыжок, стрельба, ближний бой.
     void SetMotionFlags(uint64_t netId, uint8_t flags);
 

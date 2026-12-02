@@ -67,25 +67,9 @@ void EntityMap::ApplySnapshot(const gmp::Snapshot& snapshot, float nowSeconds) {
 
         auto it = entities_.find(incoming.netId.id);
 
-        if (it == entities_.end()) {
-            LocalEntity entity;
-            entity.netId = incoming.netId;
-            entity.modelHash = incoming.modelHash;
-            entity.type = incoming.type;
-            entity.state = EntityState::Pending;
-            entity.lastSeenSeconds = nowSeconds;
-
-            gmp::SnapshotSample sample;
-            sample.timeMs = nowSeconds * 1000.f;
-            sample.position = incoming.position.ToVec3();
-            sample.heading = gmp::DequantizeAngle(incoming.rotation.yaw);
-            sample.valid = true;
-            entity.ring.Push(sample);
-
-            order_.push_back(incoming.netId.id);
-            entities_.emplace(incoming.netId.id, std::move(entity));
-            continue;
-        }
+        // BAN-2: снапшот только обновляет уже созданные сущности.
+        // Создание приходит отдельным пакетом EntityCreate.
+        if (it == entities_.end()) continue;
 
         LocalEntity& entity = it->second;
         entity.lastSeenSeconds = nowSeconds;
@@ -264,6 +248,50 @@ void EntityMap::SetMotionFlags(uint64_t netId, uint8_t flags) {
     if (it == entities_.end()) return;
 
     it->second.motionFlags = flags;
+}
+
+void EntityMap::CreateFromServer(uint64_t entityId, int type, uint32_t modelHash,
+                                    const gmp::Vec3& position, float heading, float nowSeconds) {
+    if (entityId == selfId_) return;
+    if (entities_.count(entityId) != 0) return;
+
+    LocalEntity entity;
+    entity.netId.id = entityId;
+    entity.modelHash = modelHash;
+    entity.type = type;
+    entity.state = EntityState::Pending;   // SPAWNING → MODEL_LOADING → ACTIVE
+    entity.lastSeenSeconds = nowSeconds;
+
+    gmp::SnapshotSample sample;
+    sample.timeMs = nowSeconds * 1000.f;
+    sample.position = position;
+    sample.heading = heading;
+    sample.valid = true;
+    entity.ring.Push(sample);
+
+    order_.push_back(entityId);
+    entities_.emplace(entityId, std::move(entity));
+}
+
+void EntityMap::DestroyFromServer(uint64_t entityId) {
+    const auto it = entities_.find(entityId);
+    if (it == entities_.end()) return;
+
+    LocalEntity& entity = it->second;
+
+    if (entity.handle != 0 && ENTITY::DOES_ENTITY_EXIST(entity.handle)) {
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(entity.handle, true, true);
+        ENTITY::DELETE_ENTITY(&entity.handle);
+    }
+
+    entities_.erase(it);
+
+    for (auto order = order_.begin(); order != order_.end(); ++order) {
+        if (*order == entityId) {
+            order_.erase(order);
+            break;
+        }
+    }
 }
 
 void EntityMap::Clear() {
