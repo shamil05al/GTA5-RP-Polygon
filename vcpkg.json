@@ -1,15 +1,11 @@
-{
+﻿{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
   "name": "gta5-custom-mp",
   "version-string": "0.1.0",
   "description": "GTA V custom multiplayer: server-authoritative OneSync emulation",
+  "builtin-baseline": "fc552522c802fb725096eae0db11a108133b08e7",
   "dependencies": [
-    "gamenetworkingsockets",
     "catch2",
-    "spdlog",
-    "nlohmann-json",
-    "prometheus-cpp",
-    "lz4"
-  ],
-  "builtin-baseline": "2024.09.30",
-  "overrides": []
+    "nlohmann-json"
+  ]
 }

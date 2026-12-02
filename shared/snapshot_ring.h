@@ -1,31 +1,32 @@
 #pragma once
 //
 // Кольцевой буфер снапшотов для интерполяции (§3.4, тест ZT4).
-// 64 сэмпла, поиск по времени, экстраполяция с ограничением.
+//
+// ВАЖНО: единица времени — МИЛЛИСЕКУНДЫ. Скорость — метры в секунду.
+// Это убирает путаницу «тики против секунд»: клиент получает время
+// от сервера в мс, и вся арифметика внутри — в мс.
 //
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
-#include "codec.h"
 #include "math_types.h"
 
 namespace gmp {
 
 /// Один сэмпл состояния сущности.
 struct SnapshotSample {
-    uint32_t serverTick = 0;
+    float timeMs = 0.f;      ///< время сэмпла в миллисекундах
     Vec3 position;
-    Quat rotation;
-    Vec3 velocity;
+    Vec3 velocity;           ///< м/с
+    float heading = 0.f;     ///< градусы
     bool valid = false;
 };
 
 /// Результат выборки.
 struct InterpolatedState {
     Vec3 position;
-    Quat rotation;
-    Vec3 velocity;
+    float heading = 0.f;
     bool extrapolated = false;
 };
 
@@ -33,7 +34,9 @@ class SnapshotRing {
 public:
     static constexpr size_t kCapacity = 64;
 
-    /// Добавляет сэмпл. При переполнении вытесняет самый старый.
+    /// Предел экстраполяции: дальше — держим последнее состояние.
+    static constexpr float kMaxExtrapolationMs = 200.f;
+
     void Push(const SnapshotSample& sample) {
         samples_[head_] = sample;
         head_ = (head_ + 1) % kCapacity;
@@ -41,6 +44,7 @@ public:
     }
 
     size_t Count() const { return count_; }
+
     void Clear() {
         head_ = 0;
         count_ = 0;
@@ -53,74 +57,65 @@ public:
         return samples_[(start + index) % kCapacity];
     }
 
-    /// Новейший сэмпл. Если пусто — возвращает пустой.
     const SnapshotSample& Newest() const { return At(count_ == 0 ? 0 : count_ - 1); }
 
-    /// Выборка состояния на момент tick.
-    /// - если момент до первого сэмпла — берём первый (без экстраполяции назад);
+    /// Выборка состояния на момент timeMs.
+    /// - до первого сэмпла — первый;
     /// - между сэмплами — линейная интерполяция;
-    /// - после последнего — экстраполяция не дольше maxExtrapolationTicks.
-    InterpolatedState Sample(float tick, float maxExtrapolationTicks = 4.f) const {
+    /// - после последнего — экстраполяция не дольше kMaxExtrapolationMs.
+    InterpolatedState Sample(float timeMs, float maxExtrapolationMs = kMaxExtrapolationMs) const {
         InterpolatedState result;
 
         if (count_ == 0) return result;
+
         if (count_ == 1) {
             const auto& only = At(0);
             result.position = only.position;
-            result.rotation = only.rotation;
-            result.velocity = only.velocity;
+            result.heading = only.heading;
             return result;
         }
 
         const auto& first = At(0);
         const auto& last = At(count_ - 1);
 
-        if (tick <= static_cast<float>(first.serverTick)) {
+        if (timeMs <= first.timeMs) {
             result.position = first.position;
-            result.rotation = first.rotation;
-            result.velocity = first.velocity;
+            result.heading = first.heading;
             return result;
         }
 
-        if (tick >= static_cast<float>(last.serverTick)) {
-            const auto& previous = At(count_ - 2);
-            const float span = static_cast<float>(last.serverTick) - static_cast<float>(previous.serverTick);
-            const float ahead = tick - static_cast<float>(last.serverTick);
-
+        if (timeMs >= last.timeMs) {
             result.position = last.position;
-            result.velocity = last.velocity;
+            result.heading = last.heading;
 
-            if (ahead > 0.f && ahead <= maxExtrapolationTicks && span > 0.f) {
-                result.position = last.position + last.velocity * (ahead / 1000.f);
+            const float aheadMs = timeMs - last.timeMs;
+
+            if (aheadMs > 0.f && aheadMs <= maxExtrapolationMs) {
+                result.position = last.position + last.velocity * (aheadMs / 1000.f);
+                result.heading = last.heading;
                 result.extrapolated = true;
             }
 
-            result.rotation = last.rotation;
             return result;
         }
 
-        for (size_t i = 1; i < count_; ++i) {
+        // ищем пару сэмплов вокруг момента
+        for (size_t i = count_ - 1; i > 0; --i) {
             const auto& b = At(i);
             const auto& a = At(i - 1);
 
-            if (static_cast<float>(a.serverTick) > tick) continue;
+            if (a.timeMs > timeMs) continue;
 
-            const float span = static_cast<float>(b.serverTick) - static_cast<float>(a.serverTick);
-            const float k = span > 0.f ? (tick - static_cast<float>(a.serverTick)) / span : 1.f;
+            const float span = b.timeMs - a.timeMs;
+            const float k = span > 0.001f ? (timeMs - a.timeMs) / span : 1.f;
 
             result.position = a.position + (b.position - a.position) * k;
-            result.velocity = a.velocity + (b.velocity - a.velocity) * k;
-
-            // поворот: интерполируем heading по кратчайшей дуге
-            const float from = a.rotation.Heading();
-            const float to = b.rotation.Heading();
-            const float delta = Quat::ShortestAngleDelta(from, to);
-            const float heading = from + delta * k;
-
-            result.rotation = Quat(0.f, 0.f, 0.f, 1.f);
+            result.heading = a.heading + Quat::ShortestAngleDelta(a.heading, b.heading) * k;
             return result;
         }
 
+        result.position = first.position;
+        result.heading = first.heading;
         return result;
     }
 

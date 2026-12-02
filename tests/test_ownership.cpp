@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "ownership_manager.h"
+#include "entity_registry.h"
 
 using namespace gmp;
 
