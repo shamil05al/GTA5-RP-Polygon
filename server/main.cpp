@@ -68,6 +68,7 @@ constexpr uint16_t kEntityDestroy = 4;
 constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
+constexpr uint16_t kRpcRequestSpawnVehicle = 2;
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
@@ -347,6 +348,7 @@ int main(int /*argc*/, char** /*argv*/) {
         connections.Remove(connection);
     };
 
+
     if (!server.Start(config.network.port, callbacks, error)) {
         Log("не удалось поднять сервер: %s", error.c_str());
         return 1;
@@ -355,7 +357,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.7", "0.9.7");
+    http.SetVersions("0.9.8", "0.9.8");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -600,6 +602,35 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 // BAN-3: клиент не пишет state bag напрямую, только RPC
                 const uint16_t rpcId = reader.U16();
+                if (rpcId == kRpcRequestSpawnVehicle) {
+                    // ТЗ §1.4 spawn_request: создаёт только сервер, с лимитом
+                    const uint32_t modelHash = reader.U32();
+                    if (reader.Failed()) continue;
+
+                    if (!session->spawnLimiter.Consume()) {
+                        Log("спавн %s: превышен лимит", session->displayName.c_str());
+                        continue;
+                    }
+
+                    // точка перед игроком по его направлению
+                    const float headingRadians = session->heading * 3.14159265f / 180.f;
+                    const float offset = 3.5f;
+
+                    const Vec3 spawnPoint(session->position.x - std::sin(headingRadians) * offset,
+                                          session->position.y + std::cos(headingRadians) * offset,
+                                          session->position.z);
+
+                    const EntityNetId vehicleNetId =
+                        registry.Create(EntityType::Vehicle, modelHash, spawnPoint,
+                                        session->heading, 0, AuthorityMode::ServerOwned, tick);
+
+                    Log("спавн: машина %llu по запросу %s",
+                        static_cast<unsigned long long>(vehicleNetId.id),
+                        session->displayName.c_str());
+
+                    continue;
+                }
+
                 if (rpcId != kRpcSetAppearance) continue;
 
                 const uint8_t count = reader.U8();

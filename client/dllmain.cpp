@@ -47,6 +47,7 @@ constexpr uint16_t kHeartbeat = 36;
 constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
+constexpr uint16_t kRpcRequestSpawnVehicle = 2;
 
 constexpr double kStateInterval = 0.05;   // 20 Гц
 
@@ -289,6 +290,19 @@ void SendHeartbeat() {
     writer.U32(static_cast<uint32_t>(now * 1000.0));   // отметка времени клиента
 
     g_client.Send(buffer.data(), buffer.size(), false);
+}
+
+// ТЗ §1.4: клиент НЕ создаёт машины сам — только просит сервер.
+void RequestSpawnVehicle() {
+    std::vector<uint8_t> buffer;
+    gmp::ByteWriter writer(buffer);
+
+    writer.U16(kRpc);
+    writer.U16(kRpcRequestSpawnVehicle);
+    writer.U32(970598228u);   // sultan; позже модель будет из инвентаря
+
+    g_client.Send(buffer.data(), buffer.size(), true);
+    Log("[клиент] запрос спавна машины отправлен");
 }
 
 void SendMyState() {
@@ -659,6 +673,16 @@ static void scriptMain() {
         overlay.rttMs = g_rttMs;
         g_overlay.Draw(overlay);
         DrawNameTags();
+
+        // F5 — попросить сервер заспавнить машину (BAN-2: сам не создаём)
+        static bool f5Pressed = false;
+        const bool f5Down = (GetAsyncKeyState(VK_F5) & 0x8000) != 0;
+
+        if (f5Down && !f5Pressed && g_authenticated) {
+            RequestSpawnVehicle();
+        }
+
+        f5Pressed = f5Down;
 
         // F7 — тестовый телепорт в зону заглушек (для проверки синхры)
         if (GetAsyncKeyState(VK_F7) & 0x8000) {
