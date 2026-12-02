@@ -133,6 +133,64 @@ StateValue PackClothes(const std::vector<uint8_t>& appearance) {
     return StateValue{bytes};
 }
 
+
+/// Серверная симуляция НПЦ (ТЗ §2.9): каждый НПЦ идёт к своей точке.
+/// Позиция одинаковая для всех клиентов, потому что считается только здесь.
+struct NpcState {
+    Vec3 target;
+    float speed = 1.3f;
+};
+
+std::unordered_map<uint64_t, NpcState> npcStates;
+
+void NpcSimulation(EntityRegistry& registry, uint32_t tick, double deltaSeconds) {
+    constexpr float kArriveDistance = 1.0f;
+    constexpr float kWalkRadius = 9.0f;
+
+    for (const auto& entityPair : registry.Map()) {
+        NetEntity& entity = const_cast<NetEntity&>(entityPair.second);
+
+        if (entity.type != EntityType::Ped) continue;
+        if (entity.authority != AuthorityMode::StaticFrozen) continue;
+
+        NpcState& state = npcStates[entity.netId.id];
+
+        if (state.target.x == 0.f && state.target.y == 0.f) {
+            state.target = entity.position;
+        }
+
+        const float dx = state.target.x - entity.position.x;
+        const float dy = state.target.y - entity.position.y;
+        const float distance = std::sqrt(dx * dx + dy * dy);
+
+        if (distance < kArriveDistance) {
+            // новая точка рядом, чтобы НПЦ не стоял на месте
+            const float angle = static_cast<float>(tick % 360) * 3.14159265f / 180.f;
+            state.target = Vec3(entity.position.x + std::cos(angle) * kWalkRadius,
+                                entity.position.y + std::sin(angle) * kWalkRadius,
+                                entity.position.z);
+            continue;
+        }
+
+        const float step = std::min(static_cast<float>(state.speed * deltaSeconds), distance);
+        const float nx = entity.position.x + dx / distance * step;
+        const float ny = entity.position.y + dy / distance * step;
+
+        const float headingDegrees =
+            std::atan2(dx, dy) * 180.f / 3.14159265f;   // 0 = север, по часовой
+
+        registry.ApplyState(entity.netId.id, entity.netId.generation,
+                            Vec3(nx, ny, entity.position.z), entity.rotation,
+                            Vec3(), tick);
+
+        const float halfAngle = headingDegrees * 3.14159265f / 360.f;
+        registry.ApplyState(entity.netId.id, entity.netId.generation,
+                            Vec3(nx, ny, entity.position.z),
+                            Quat(0.f, 0.f, std::sin(halfAngle), std::cos(halfAngle)),
+                            Vec3(), tick);
+    }
+}
+
 void SpawnStubPopulation(EntityRegistry& registry, uint32_t tick) {
     struct Stub {
         EntityType type;
@@ -237,7 +295,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.2", "0.9.2");
+    http.SetVersions("0.9.3", "0.9.3");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -568,6 +626,9 @@ int main(int /*argc*/, char** /*argv*/) {
         const double deltaSeconds = std::chrono::duration<double>(now - previous).count();
         uptimeSeconds += deltaSeconds;
         previous = now;
+
+        // НПЦ двигаются здесь, поэтому у всех клиентов одинаково
+        NpcSimulation(registry, tick, deltaSeconds);
 
         snapshotAccumulator += deltaSeconds;
         interestAccumulator += deltaSeconds;
