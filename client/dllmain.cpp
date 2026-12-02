@@ -36,6 +36,9 @@ static void WAIT(DWORD milliseconds) { scriptWait(milliseconds); }
 
 
 constexpr uint16_t kHandshake = 1;
+/// Версия клиента: уходит на сервер, чтобы в логе было видно,
+/// какая сборка реально запущена на каждом ПК
+constexpr const char* kClientVersion = "0.9.50";
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
@@ -146,7 +149,8 @@ void Log(const char* format, ...) {
 void LoadConfig() {
     std::ifstream file("Polygon.ini");
     if (!file.is_open()) {
-        Log("[клиент] Polygon.ini не найден, использую значения по умолчанию");
+        Log("[клиент] версия %s", kClientVersion);
+    Log("[клиент] Polygon.ini не найден, использую значения по умолчанию");
         return;
     }
 
@@ -184,6 +188,11 @@ void SendHandshake() {
     for (const char character : ticket) writer.U8(static_cast<uint8_t>(character));
     writer.U16(static_cast<uint16_t>(g_playerName.size()));
     for (const char character : g_playerName) writer.U8(static_cast<uint8_t>(character));
+
+    // Версия клиента — сервер покажет её в логе
+    const std::string version(kClientVersion);
+    writer.U16(static_cast<uint16_t>(version.size()));
+    for (const char character : version) writer.U8(static_cast<uint8_t>(character));
 
     g_client.Send(buffer.data(), buffer.size(), true);
     Log("[клиент] рукопожатие отправлено");
