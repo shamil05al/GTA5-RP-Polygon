@@ -358,7 +358,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.12", "0.9.12");
+    http.SetVersions("0.9.13", "0.9.13");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -945,6 +945,7 @@ int main(int /*argc*/, char** /*argv*/) {
 
                     server.Send(session->connection, destroyBuffer.data(), destroyBuffer.size(), true);
                     session->lastSentState.erase(*knownIt);
+                    session->lastSentSeconds.erase(*knownIt);
                     knownIt = session->knownEntities.erase(knownIt);
                 }
 
@@ -953,7 +954,7 @@ int main(int /*argc*/, char** /*argv*/) {
                 // Дельта-сжатие: шлём только изменившиеся сущности
                 snapshot.entities.erase(
                     std::remove_if(snapshot.entities.begin(), snapshot.entities.end(),
-                                   [session](const EntitySnapshot& entity) {
+                                   [session, uptimeSeconds](const EntitySnapshot& entity) {
                                        const uint64_t hash =
                                            (static_cast<uint64_t>(entity.netId.id) * 1000003u) ^
                                            (static_cast<uint64_t>(static_cast<uint32_t>(entity.position.x)) << 40) ^
@@ -964,11 +965,19 @@ int main(int /*argc*/, char** /*argv*/) {
 
                                        const auto it = session->lastSentState.find(entity.netId.id);
 
-                                       if (it != session->lastSentState.end() && it->second == hash) {
-                                           return true;   // не изменилось — не отправляем
+                                       // Интерполяции нужны регулярные сэмплы: даже
+                                       // неизменившуюся сущность шлём не реже 60 мс,
+                                       // иначе движение дёргается
+                                       const auto timeIt = session->lastSentSeconds.find(entity.netId.id);
+                                       const bool stale = timeIt == session->lastSentSeconds.end() ||
+                                                          (uptimeSeconds - timeIt->second) > 0.06;
+
+                                       if (it != session->lastSentState.end() && it->second == hash && !stale) {
+                                           return true;   // не изменилось и недавно слали
                                        }
 
                                        session->lastSentState[entity.netId.id] = hash;
+                                       session->lastSentSeconds[entity.netId.id] = uptimeSeconds;
                                        return false;
                                    }),
                     snapshot.entities.end());

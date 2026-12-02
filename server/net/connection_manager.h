@@ -52,6 +52,8 @@ struct ClientSession {
     /// Отпечаток последнего отправленного состояния по сущности —
     /// для дельта-сжатия снапшотов (Часть III §3.2, модель Quake 3).
     std::unordered_map<uint64_t, uint64_t> lastSentState;
+    /// Когда сущность последний раз попадала в снапшот (для keepalive).
+    std::unordered_map<uint64_t, double> lastSentSeconds;
 
     /// Когда последний раз приходило состояние — для таймаут-очистки.
     double lastStateSeconds = 0.0;

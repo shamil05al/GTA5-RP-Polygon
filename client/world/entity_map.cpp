@@ -34,6 +34,14 @@ bool EntityMap::EnsureSpawned(LocalEntity& entity) {
     if (entity.type == static_cast<int>(gmp::EntityType::Vehicle)) {
         // network = false, mission = false: встроенная сеть GTA не используется
         entity.handle = VEHICLE::CREATE_VEHICLE(model, x, y, z, last.heading, false, false, false);
+
+        // Цвет берём из netId: формула одинаковая на всех клиентах,
+        // поэтому машина одного цвета у всех (COLORS_PRIMARY, §3.2)
+        if (entity.handle != 0) {
+            const int primary = static_cast<int>(entity.netId.id % 160);
+            const int secondary = static_cast<int>((entity.netId.id * 7) % 160);
+            VEHICLE::SET_VEHICLE_COLOURS(entity.handle, primary, secondary);
+        }
     } else {
         // pedType 26 и оба флага false — требование SM-1
         entity.handle = PED::CREATE_PED(26, model, x, y, z, last.heading, false, false);
