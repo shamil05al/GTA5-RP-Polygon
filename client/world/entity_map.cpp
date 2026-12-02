@@ -319,6 +319,38 @@ void EntityMap::DestroyFromServer(uint64_t entityId) {
     }
 }
 
+uint32_t EntityMap::WorldFingerprint() const {
+    // порядок не важен: суммируем вклад каждой сущности
+    uint32_t hash = 2166136261u;
+
+    for (const uint64_t id : order_) {
+        const auto it = entities_.find(id);
+        if (it == entities_.end()) continue;
+
+        const LocalEntity& entity = it->second;
+        const gmp::SnapshotSample& last = entity.ring.Newest();
+
+        const int32_t x = static_cast<int32_t>(last.position.x * 4.f);
+        const int32_t y = static_cast<int32_t>(last.position.y * 4.f);
+        const int32_t z = static_cast<int32_t>(last.position.z * 4.f);
+
+        const uint32_t values[5] = {
+            static_cast<uint32_t>(id & 0xFFFFFFFFu),
+            static_cast<uint32_t>(id >> 32),
+            static_cast<uint32_t>(x),
+            static_cast<uint32_t>(y),
+            static_cast<uint32_t>(z),
+        };
+
+        for (const uint32_t value : values) {
+            hash ^= value;
+            hash *= 16777619u;
+        }
+    }
+
+    return hash;
+}
+
 void EntityMap::Clear() {
     for (auto& pair : entities_) {
         LocalEntity& entity = pair.second;

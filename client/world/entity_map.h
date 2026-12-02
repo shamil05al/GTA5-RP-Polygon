@@ -72,6 +72,10 @@ public:
     void CreateFromServer(uint64_t entityId, int type, uint32_t modelHash,
                           const gmp::Vec3& position, float heading, float nowSeconds);
 
+    /// Отпечаток мира: одинаковый у всех клиентов, если мир совпадает.
+    /// Считается по id, типу и позиции (шаг 0.25 м).
+    uint32_t WorldFingerprint() const;
+
     /// Удаление по EntityDestroy.
     void DestroyFromServer(uint64_t entityId);
 

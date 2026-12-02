@@ -10,6 +10,8 @@ struct OverlayData {
     int onlinePlayers = -1;   ///< -1 — ещё не знаем
     int worldHour = -1;       ///< -1 — время ещё не пришло
     int worldMinute = 0;
+    unsigned int worldEntities = 0;
+    unsigned int worldFingerprint = 0;
 };
 
 class DebugOverlay {

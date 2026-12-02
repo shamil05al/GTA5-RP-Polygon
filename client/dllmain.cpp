@@ -559,6 +559,8 @@ static void scriptMain() {
         overlay.onlinePlayers = g_onlinePlayers;
         overlay.worldHour = g_worldHour;
         overlay.worldMinute = g_worldMinute;
+        overlay.worldEntities = static_cast<unsigned int>(g_entities.Count());
+        overlay.worldFingerprint = g_entities.WorldFingerprint();
         g_overlay.Draw(overlay);
         DrawNameTags();
 
