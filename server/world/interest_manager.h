@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "entity_types.h"
+#include "math_types.h"
 
 namespace gmp {
 

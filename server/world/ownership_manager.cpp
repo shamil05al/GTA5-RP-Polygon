@@ -1,4 +1,5 @@
 #include "ownership_manager.h"
+#include "entity_registry.h"
 
 #include <algorithm>
 #include <cmath>

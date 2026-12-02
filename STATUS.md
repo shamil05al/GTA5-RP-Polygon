@@ -6,8 +6,8 @@
 
 | Фаза | Статус |
 |---|---|
-| 0. Фундамент: shared, кодек, квантование, снапшоты, тесты | **код готов, сборка не проверена** |
-| 1. Серверное ядро: GNS, registry, ownership, interest, snapshots | следующая |
+| 0. Фундамент: shared, кодек, квантование, снапшоты, тесты | **собирается MSVC, тесты ждут Catch2** |
+| 1. Серверное ядро: registry, ownership, interest, snapshots | **ядро собирается**, GNS и main — следующим шагом |
 | 2. Клиентский ASI: entity map, spawn, interp, behavior, hardening | не начата |
 | 3. Интеграция: full stack, вождение, урон, resync, нагрузка | не начата |
 | 3.5. Web & DB: Drogon, JWT, shop mock, Next.js | не начата |
@@ -30,12 +30,19 @@ tests/                     4 файла: ZT10, ZT1, ZT4, state bags
 
 821 строка C++, файлы 60–130 строк (спека: ≤ 500).
 
-## Блокер
+## Состояние тулчейна
 
-Нет C++-тулчейна: ни MSVC, ни CMake, ни vcpkg; прав администратора у агента нет.
+| Компонент | Статус |
+|---|---|
+| MSVC (VS 2022 Build Tools) | установлен |
+| CMake | установлен (C:\tools\cmake) |
+| Git | установлен |
+| Node.js 20 | устанавливается |
+| vcpkg | ещё нет (ставится последним) |
+| Catch2, nlohmann-json | появятся вместе с vcpkg |
 
-Статус установки: `C:\Users\Ideal\Documents\GTA\gta5_custom_mp\toolchain-install.log`
-(старая папка — временная, удалить после установки).
+Собрано: `shared.lib`, `server_core.lib` — без ошибок, только предупреждения.
+Тесты не запускались: нужен Catch2 из vcpkg.
 
 ### Разблокировка
 

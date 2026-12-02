@@ -10,10 +10,14 @@
 //
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 #include "entity_types.h"
+#include "math_types.h"
 
 namespace gmp {
+
+struct NetEntity;   // определён в entity_registry.h
 
 struct PlayerPresence {
     uint32_t clientId = 0;
