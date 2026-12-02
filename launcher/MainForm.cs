@@ -18,7 +18,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.3.2";
+        private const string LauncherVersion = "0.3.4";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -63,6 +63,10 @@ namespace PolygonLauncher
         private readonly Label _versionLabel = new Label();
         private readonly Label _log = new Label();
         private readonly RoundButton _updateButton = new RoundButton();
+        private readonly ProgressBarFlat _progress = new ProgressBarFlat();
+        private readonly Label _progressLabel = new Label();
+        private readonly RoundButton _restartButton = new RoundButton();
+        private string _stagedUpdate;
 
         private readonly Panel _pageHome = new Panel();
         private readonly Panel _pageUpdates = new Panel();
@@ -321,7 +325,7 @@ namespace PolygonLauncher
 
         private void BuildUpdates()
         {
-            var card = new CardPanel { Location = new Point(28, 24), Size = new Size(924, 300) };
+            var card = new CardPanel { Location = new Point(28, 24), Size = new Size(704, 360) };
             _pageUpdates.Controls.Add(card);
 
             card.Controls.Add(new Label
@@ -339,39 +343,52 @@ namespace PolygonLauncher
                        "Лаунчер проверит версию на сервере и обновит себя и клиент.",
                 ForeColor = Color.FromArgb(226, 232, 240),
                 AutoSize = false,
-                Size = new Size(600, 80),
+                Size = new Size(650, 80),
                 Location = new Point(24, 50),
             };
             card.Controls.Add(info);
 
             var check = new RoundButton { Text = "Проверить обновления" };
-            check.SetBounds(24, 148, 200, 40);
+            check.SetBounds(24, 148, 190, 40);
             check.Click += async (_, _) => await UpdateLauncherAsync();
             card.Controls.Add(check);
 
             _updateButton.Text = "Обновить лаунчер";
-            _updateButton.SetBounds(236, 148, 190, 40);
+            _updateButton.SetBounds(222, 148, 180, 40);
             _updateButton.Click += async (_, _) => await UpdateLauncherAsync();
             card.Controls.Add(_updateButton);
 
             var updateClient = new RoundButton { Text = "Обновить клиент" };
-            updateClient.SetBounds(438, 148, 210, 40);
+            updateClient.SetBounds(410, 148, 170, 40);
             updateClient.Click += (_, _) => UpdateClient();
             card.Controls.Add(updateClient);
 
-            var paths = new Label
-            {
-                Text = "Клиент лежит в папке payload рядом с лаунчером.",
-                ForeColor = Dim,
-                AutoSize = true,
-                Location = new Point(24, 210),
-            };
-            card.Controls.Add(paths);
+            // прогресс обновления — показывается только когда есть что делать
+            _progress.SetBounds(24, 205, 656, 22);
+            _progress.Visible = false;
+            card.Controls.Add(_progress);
+
+            _progressLabel.SetBounds(24, 233, 656, 44);
+            _progressLabel.ForeColor = Muted;
+            _progressLabel.Visible = false;
+            card.Controls.Add(_progressLabel);
+
+            _restartButton.Text = "Перезапустить лаунчер";
+            _restartButton.SetBounds(24, 290, 220, 40);
+            _restartButton.NormalColor = Accent;
+            _restartButton.HoverColor = Color.FromArgb(217, 119, 6);
+            _restartButton.PressedColor = Color.FromArgb(180, 98, 5);
+            _restartButton.ForeColor = Color.FromArgb(20, 22, 28);
+            _restartButton.Bold = true;
+            _restartButton.BorderColor = Color.Transparent;
+            _restartButton.Visible = false;
+            _restartButton.Click += (_, _) => RestartForUpdate();
+            card.Controls.Add(_restartButton);
         }
 
         private void BuildSettings()
         {
-            var card = new CardPanel { Location = new Point(28, 24), Size = new Size(924, 260) };
+            var card = new CardPanel { Location = new Point(28, 24), Size = new Size(704, 260) };
             _pageSettings.Controls.Add(card);
 
             card.Controls.Add(new Label
@@ -383,21 +400,21 @@ namespace PolygonLauncher
                 Location = new Point(24, 20),
             });
 
-            var pathField = new FieldPanel { Location = new Point(24, 48), Size = new Size(600, 42) };
+            var pathField = new FieldPanel { Location = new Point(24, 48), Size = new Size(440, 42) };
             card.Controls.Add(pathField);
 
-            _gamePath.SetBounds(12, 12, 576, 22);
+            _gamePath.SetBounds(12, 12, 416, 22);
             pathField.Controls.Add(_gamePath);
             _gamePath.DoubleClick += (_, _) => ChooseFolder();
             _gamePath.TextChanged += (_, _) => RefreshClientStatus();
 
             var browse = new RoundButton { Text = "Обзор…" };
-            browse.SetBounds(640, 48, 130, 42);
+            browse.SetBounds(472, 48, 110, 42);
             browse.Click += (_, _) => ChooseFolder();
             card.Controls.Add(browse);
 
             var find = new RoundButton { Text = "Найти игру" };
-            find.SetBounds(782, 48, 130, 42);
+            find.SetBounds(590, 48, 106, 42);
             find.Click += (_, _) => AutoDetectGame();
             card.Controls.Add(find);
 
@@ -762,6 +779,10 @@ namespace PolygonLauncher
         private async Task UpdateLauncherAsync()
         {
             _log.Text = "Проверяю обновления…";
+            _restartButton.Visible = false;
+            _progress.Visible = false;
+            _progressLabel.Visible = false;
+            _progressLabel.ForeColor = Muted;
 
             try
             {
@@ -779,37 +800,133 @@ namespace PolygonLauncher
                 if (CompareVersions(remote, LauncherVersion) <= 0)
                 {
                     _log.Text = $"У тебя последняя версия ({LauncherVersion}).";
+                    _progressLabel.ForeColor = Muted;
+                    _progressLabel.Visible = true;
+                    _progressLabel.Text = $"У тебя последняя версия — {LauncherVersion}.";
                     return;
                 }
 
-                _log.Text = $"Скачиваю обновление {remote}…";
+                ShowProgress(0, $"Скачиваю обновление {remote}…");
 
-                var bytes = await Http.GetByteArrayAsync(
-                    $"http://{_serverIp}:{_httpPort}/files/PolygonLauncher.zip");
-
-                var temp = Path.Combine(Path.GetTempPath(), "polygon_update");
-                if (Directory.Exists(temp)) Directory.Delete(temp, true);
+                var temp = UpdateDir;
+                TryDeleteDirectory(temp);
                 Directory.CreateDirectory(temp);
 
                 var zipPath = Path.Combine(temp, "update.zip");
-                await File.WriteAllBytesAsync(zipPath, bytes);
+                await DownloadWithProgressAsync(
+                    $"http://{_serverIp}:{_httpPort}/files/PolygonLauncher.zip", zipPath);
 
-                var staged = Path.Combine(temp, "staged");
-                ZipFile.ExtractToDirectory(zipPath, staged);
+                ShowProgress(100, "Распаковываю…");
+                _progressLabel.Text = "Распаковываю файлы…";
+                await Task.Run(() =>
+                {
+                    var staged = Path.Combine(temp, "staged");
+                    if (Directory.Exists(staged)) Directory.Delete(staged, true);
+                    ZipFile.ExtractToDirectory(zipPath, staged);
+                    _stagedUpdate = staged;
+                });
 
-                RunUpdater(staged);
-                Application.Exit();
+                ShowProgress(100, "Готово");
+                _log.Text = $"Обновление {remote} скачано и распаковано.";
+                _progressLabel.ForeColor = Good;
+                _progressLabel.Text =
+                    "Обновление готово. Нажми «Перезапустить» — файлы заменятся, " +
+                    "лаунчер откроется заново.";
+                _restartButton.Visible = true;
+                _restartButton.Text = "Перезапустить";
             }
             catch (Exception error)
             {
+                _progress.Visible = false;
+                _progressLabel.Visible = true;
+                _progressLabel.ForeColor = Bad;
+                _progressLabel.Text = "Не удалось обновить: " + error.Message;
                 _log.Text = "Не удалось обновить: " + error.Message;
             }
+        }
+
+        /// <summary>Рабочая папка обновления: рядом с лаунчером, не в %TEMP%.</summary>
+        private static string UpdateDir =>
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".update");
+
+        private static void TryDeleteDirectory(string path)
+        {
+            if (!Directory.Exists(path)) return;
+
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                try
+                {
+                    Directory.Delete(path, true);
+                    return;
+                }
+                catch (Exception)
+                {
+                    System.Threading.Thread.Sleep(300);
+                }
+            }
+        }
+
+        private void ShowProgress(int percent, string caption)
+        {
+            _progress.Visible = true;
+            _progressLabel.Visible = true;
+            _progress.Value = percent;
+            _progress.Caption = caption;
+        }
+
+        private async Task DownloadWithProgressAsync(string url, string destination)
+        {
+            using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+
+            var total = response.Content.Headers.ContentLength ?? -1;
+            var buffer = new byte[81920];
+            long received = 0;
+
+            using var source = await response.Content.ReadAsStreamAsync();
+            using var target = File.Create(destination);
+
+            while (true)
+            {
+                var read = await source.ReadAsync(buffer);
+                if (read <= 0) break;
+
+                await target.WriteAsync(buffer.AsMemory(0, read));
+                received += read;
+
+                if (total > 0)
+                {
+                    var percent = (int)(received * 100 / total);
+                    ShowProgress(percent,
+                        $"Скачиваю… {received / 1048576} из {total / 1048576} МБ ({percent}%)");
+                }
+                else
+                {
+                    ShowProgress(0, $"Скачиваю… {received / 1048576} МБ");
+                }
+            }
+        }
+
+        private void RestartForUpdate()
+        {
+            if (string.IsNullOrEmpty(_stagedUpdate) || !Directory.Exists(_stagedUpdate))
+            {
+                _log.Text = "Нечего применять — скачай обновление заново.";
+                return;
+            }
+
+            _restartButton.Enabled = false;
+            _log.Text = "Перезапускаюсь и заменяю файлы…";
+
+            RunUpdater(_stagedUpdate);
+            Application.Exit();
         }
 
         private void RunUpdater(string stagedDir)
         {
             var target = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-            var script = Path.Combine(Path.GetTempPath(), "polygon_updater.bat");
+            var script = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "updater.bat");
 
             File.WriteAllLines(script, new[]
             {

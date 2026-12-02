@@ -150,7 +150,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.3.2", "0.3.2");
+    http.SetVersions("0.3.4", "0.3.4");
     if (http.Start(4567, "public")) Log("HTTP для лаунчера: порт 4567");
     else Log("HTTP не удалось поднять (порт 4567 занят?)");
 

@@ -232,4 +232,79 @@ namespace PolygonLauncher
             return path;
         }
     }
-}
+
+    /// <summary>Полоса прогресса в стиле лаунчера.</summary>
+    public class ProgressBarFlat : Panel
+    {
+        private int _value;
+        private string _caption = "";
+
+        public Color FillColor { get; set; } = Color.FromArgb(245, 158, 11);
+        public Color TrackColor { get; set; } = Color.FromArgb(32, 37, 49);
+        public Color CaptionColor { get; set; } = Color.FromArgb(241, 245, 249);
+
+        public ProgressBarFlat()
+        {
+            DoubleBuffered = true;
+            BackColor = Color.Transparent;
+            Height = 22;
+        }
+
+        public int Value
+        {
+            get => _value;
+            set
+            {
+                _value = Math.Max(0, Math.Min(100, value));
+                Invalidate();
+            }
+        }
+
+        public string Caption
+        {
+            get => _caption;
+            set { _caption = value ?? ""; Invalidate(); }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var path = Rounded(rect, Height / 2))
+            using (var track = new SolidBrush(TrackColor))
+                e.Graphics.FillPath(track, path);
+
+            if (_value > 0)
+            {
+                var filled = Math.Max(Height, Width * _value / 100);
+                var fillRect = new Rectangle(0, 0, filled, Height - 1);
+                using var path = Rounded(fillRect, Height / 2);
+                using var fill = new SolidBrush(FillColor);
+                e.Graphics.FillPath(fill, path);
+            }
+
+            if (_caption.Length > 0)
+            {
+                TextRenderer.DrawText(e.Graphics, _caption, new Font("Segoe UI", 8.5f),
+                    new Rectangle(0, 0, Width, Height), CaptionColor,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+
+            base.OnPaint(e);
+        }
+
+        private static GraphicsPath Rounded(Rectangle rect, int radius)
+        {
+            var path = new GraphicsPath();
+            var d = Math.Max(2, radius * 2);
+
+            path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+
+            path.CloseFigure();
+            return path;
+        }
+    }}
