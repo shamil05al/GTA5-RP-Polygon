@@ -221,18 +221,42 @@ void EntityMap::Tick(float nowSeconds) {
 
                 ENTITY::SET_ENTITY_VELOCITY(entity.handle, vx, vy, vz);
 
-                // Плавный доворот: резкая установка heading выглядит «топорно»
-                const float currentHeading = ENTITY::GET_ENTITY_HEADING(entity.handle);
-                float delta = state.heading - currentHeading;
+                // Поворот через кватернионы: берём текущий поворот машины и
+                // доворачиваем к целевому на часть разницы (nlerp).
+                // Углы Эйлера дают скачок на границе 360/0 — отсюда «топорность».
+                float curX = 0.f, curY = 0.f, curZ = 0.f, curW = 1.f;
+                ENTITY::GET_ENTITY_QUATERNION(entity.handle, &curX, &curY, &curZ, &curW);
 
-                while (delta > 180.f) delta -= 360.f;
-                while (delta < -180.f) delta += 360.f;
+                // целевой поворот из угла heading (ring отдаёт градусы)
+                const float half = state.heading * 3.14159265f / 360.f;
+                float targetX = 0.f;
+                float targetY = 0.f;
+                float targetZ = std::sin(half);
+                float targetW = std::cos(half);
 
-                const float maxTurnPerFrame = 6.f;   // градусов за кадр
-                if (delta > maxTurnPerFrame) delta = maxTurnPerFrame;
-                if (delta < -maxTurnPerFrame) delta = -maxTurnPerFrame;
+                // если кватернионы «разной стороны», инвертируем целевой
+                if (curX * targetX + curY * targetY + curZ * targetZ + curW * targetW < 0.f) {
+                    targetX = -targetX;
+                    targetY = -targetY;
+                    targetZ = -targetZ;
+                    targetW = -targetW;
+                }
 
-                ENTITY::SET_ENTITY_HEADING(entity.handle, currentHeading + delta);
+                const float blend = 0.15f;   // 15% разницы за кадр
+
+                float newX = curX + (targetX - curX) * blend;
+                float newY = curY + (targetY - curY) * blend;
+                float newZ = curZ + (targetZ - curZ) * blend;
+                float newW = curW + (targetW - curW) * blend;
+
+                const float length = std::sqrt(newX * newX + newY * newY + newZ * newZ + newW * newW);
+                if (length > 0.0001f) {
+                    newX /= length;
+                    newY /= length;
+                    newZ /= length;
+                    newW /= length;
+                    ENTITY::SET_ENTITY_QUATERNION(entity.handle, newX, newY, newZ, newW);
+                }
             }
         } else {
             // ANIMATION_STATE бит 4: игрок в машине. Сажаем педа внутрь,
