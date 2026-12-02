@@ -19,7 +19,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.3.6";
+        private const string LauncherVersion = "0.3.8";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -356,18 +356,13 @@ namespace PolygonLauncher
             };
             card.Controls.Add(info);
 
-            var check = new RoundButton { Text = "Проверить обновления" };
-            check.SetBounds(24, 148, 190, 40);
+            var check = new RoundButton { Text = "Проверить обновления", Bold = true };
+            check.SetBounds(24, 148, 230, 44);
             check.Click += async (_, _) => await UpdateLauncherAsync();
             card.Controls.Add(check);
 
-            _updateButton.Text = "Обновить лаунчер";
-            _updateButton.SetBounds(222, 148, 180, 40);
-            _updateButton.Click += async (_, _) => await UpdateLauncherAsync();
-            card.Controls.Add(_updateButton);
-
             var updateClient = new RoundButton { Text = "Обновить клиент" };
-            updateClient.SetBounds(410, 148, 170, 40);
+            updateClient.SetBounds(268, 148, 210, 44);
             updateClient.Click += (_, _) => UpdateClient();
             card.Controls.Add(updateClient);
 
@@ -640,39 +635,81 @@ namespace PolygonLauncher
         {
             if (!File.Exists(Path.Combine(GameDir, "GTA5.exe")))
             {
-                _log.Text = "Сначала выбери папку с игрой в настройках.";
+                SetStatus("Сначала выбери папку с игрой в настройках.", Warn);
+                return;
+            }
+
+
+            if (GameRunning())
+            {
+                SetStatus("GTA запущена — закрой игру и нажми «Обновить клиент» ещё раз.", Warn);
                 return;
             }
 
             if (ClientMatches(out var missing, out var stale))
             {
-                _log.Text = $"Клиент уже актуален (версия {LauncherVersion}), обновлять нечего.";
+                SetStatus($"Клиент уже актуален — обновлять нечего (версия {LauncherVersion}).", Good);
                 return;
             }
 
-            _log.Text = $"Обновляю клиент: нет {missing}, устарело {stale}…";
-            InstallClient();
-            _log.Text = $"Клиент обновлён до версии {LauncherVersion}.";
+            SetStatus($"Обновляю клиент: не хватает {missing}, устарело {stale}…", Muted);
+            Application.DoEvents();
+
+            var copied = InstallClientCore(out var failed);
+
+            if (failed == 0)
+            {
+                SetStatus($"Клиент обновлён: {copied} файлов. Версия {LauncherVersion}.", Good);
+            }
+            else
+            {
+                SetStatus($"Не удалось заменить {failed} файлов — закрой игру и повтори.", Bad);
+            }
         }
 
         private void InstallClient()
         {
+            var copied = InstallClientCore(out var failed);
+
+            if (failed == 0)
+                SetStatus($"Клиент установлен: {copied} файлов.", Good);
+            else
+                SetStatus($"Установлено {copied}, ошибок {failed}. Закрой игру и повтори.", Bad);
+        }
+
+        /// <summary>Игра запущена? Тогда файлы клиента заняты и заменить их нельзя.</summary>
+        private static bool GameRunning()
+        {
+            try
+            {
+                return Process.GetProcessesByName("GTA5").Length > 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Копирует файлы клиента и конфиг. Возвращает число скопированных.</summary>
+        private int InstallClientCore(out int failed)
+        {
+            failed = 0;
+
             if (!File.Exists(Path.Combine(GameDir, "GTA5.exe")))
             {
-                _log.Text = "В этой папке нет GTA5.exe.";
-                return;
+                SetStatus("В этой папке нет GTA5.exe.", Bad);
+                return 0;
             }
 
             if (!Directory.Exists(PayloadDir))
             {
-                _log.Text = "Рядом с лаунчером нет папки payload.";
-                return;
+                SetStatus("Рядом с лаунчером нет папки payload.", Bad);
+                return 0;
             }
 
             var cleaned = CleanupObsolete();
 
             var copied = 0;
-            var failed = 0;
 
             foreach (var name in ClientFiles)
             {
@@ -709,9 +746,7 @@ namespace PolygonLauncher
             SaveSettings();
             RefreshClientStatus();
 
-            _log.Text = failed == 0
-                ? $"Клиент установлен: {copied} файлов." + (cleaned > 0 ? $" Убрано старое: {cleaned}." : "")
-                : $"Установлено {copied}, ошибок {failed}. Закрой игру и повтори.";
+            return copied;
         }
 
         /// <summary>
@@ -817,11 +852,11 @@ namespace PolygonLauncher
 
         private async Task UpdateLauncherAsync()
         {
-            _log.Text = "Проверяю обновления…";
+            SetStatus("Проверяю обновления…", Muted);
             _restartButton.Visible = false;
+            _stagedUpdate = null;
             _progress.Visible = false;
-            _progressLabel.Visible = false;
-            _progressLabel.ForeColor = Muted;
+            _progress.Value = 0;
 
             try
             {
@@ -832,20 +867,18 @@ namespace PolygonLauncher
 
                 if (string.IsNullOrEmpty(remote))
                 {
-                    _log.Text = "Сервер не сообщил версию лаунчера.";
+                    SetStatus("Сервер не сообщил версию лаунчера.", Bad);
                     return;
                 }
 
                 if (CompareVersions(remote, LauncherVersion) <= 0)
                 {
-                    _log.Text = $"У тебя последняя версия ({LauncherVersion}).";
-                    _progressLabel.ForeColor = Muted;
-                    _progressLabel.Visible = true;
-                    _progressLabel.Text = $"У тебя последняя версия — {LauncherVersion}.";
+                    SetStatus($"У тебя уже последняя версия — {LauncherVersion}. Обновлять нечего.", Good);
                     return;
                 }
 
                 ShowProgress(0, $"Скачиваю обновление {remote}…");
+                SetStatus($"Найдена версия {remote}, скачиваю…", Muted);
 
                 var temp = UpdateDir;
                 TryDeleteDirectory(temp);
@@ -855,7 +888,6 @@ namespace PolygonLauncher
                 await DownloadWithProgressAsync(
                     $"http://{_serverIp}:{_httpPort}/files/PolygonLauncher.zip", zipPath);
 
-                ShowProgress(100, "Распаковываю…");
                 _progressLabel.Text = "Распаковываю файлы…";
                 await Task.Run(() =>
                 {
@@ -866,21 +898,13 @@ namespace PolygonLauncher
                 });
 
                 ShowProgress(100, "Готово");
-                _log.Text = $"Обновление {remote} скачано и распаковано.";
-                _progressLabel.ForeColor = Good;
-                _progressLabel.Text =
-                    "Обновление готово. Нажми «Перезапустить» — файлы заменятся, " +
-                    "лаунчер откроется заново.";
+                SetStatus($"Обновление {remote} готово. Нажми «Перезапустить».", Good);
                 _restartButton.Visible = true;
-                _restartButton.Text = "Перезапустить";
             }
             catch (Exception error)
             {
                 _progress.Visible = false;
-                _progressLabel.Visible = true;
-                _progressLabel.ForeColor = Bad;
-                _progressLabel.Text = "Не удалось обновить: " + error.Message;
-                _log.Text = "Не удалось обновить: " + error.Message;
+                SetStatus("Не удалось обновить: " + error.Message, Bad);
             }
         }
 
@@ -904,6 +928,17 @@ namespace PolygonLauncher
                     System.Threading.Thread.Sleep(300);
                 }
             }
+        }
+
+        /// <summary>Статус сразу в двух местах: на главной и на странице обновлений.</summary>
+        private void SetStatus(string text, Color color)
+        {
+            _log.ForeColor = color;
+            _log.Text = text;
+
+            _progressLabel.ForeColor = color;
+            _progressLabel.Text = text;
+            _progressLabel.Visible = true;
         }
 
         private void ShowProgress(int percent, string caption)
