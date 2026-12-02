@@ -80,15 +80,7 @@ namespace PolygonLauncher
             AddRow("Папка с игрой", _gamePath, 100, 320);
             AddButton("Обзор…", 24 + 320 + 8, 100, 90, ChooseFolder);
 
-            AddRow("Сервер", _serverIp, 150, 170);
-            AddLabel("Порт", 24 + 130 + 170 + 12, 152);
-            _serverPort.SetBounds(24 + 130 + 170 + 60, 150, 90, 26);
-            _serverPort.BackColor = Color.FromArgb(26, 29, 39);
-            _serverPort.ForeColor = Color.FromArgb(241, 245, 249);
-            _serverPort.BorderStyle = BorderStyle.FixedSingle;
-            Controls.Add(_serverPort);
-
-            AddRow("Ник", _playerName, 200, 240);
+            AddRow("Ник", _playerName, 150, 240);
 
             _clientStatus.SetBounds(26, 250, 560, 22);
             _clientStatus.ForeColor = Color.FromArgb(148, 163, 184);
@@ -189,7 +181,10 @@ namespace PolygonLauncher
             }
 
             _gamePath.Text = gamePath;
-            if (_serverIp.Text.Length == 0) _serverIp.Text = "127.0.0.1";
+
+            if (!File.Exists(SettingsPath)) SaveSettings();   // первый запуск: создаём конфиг
+            // адрес скрыт из интерфейса и берётся из launcher.ini; по умолчанию — хост сервера
+            if (_serverIp.Text.Length == 0) _serverIp.Text = "192.168.200.200";
             if (_serverPort.Text.Length == 0) _serverPort.Text = "4499";
             if (_playerName.Text.Length == 0)
                 _playerName.Text = Environment.UserName;
@@ -350,11 +345,11 @@ namespace PolygonLauncher
                 client.Connect(host, port);
                 client.Send(new byte[] { 0 }, 1);
 
-                _status.Text = $"Сервер {host}:{port} доступен";
+                _status.Text = "Сервер доступен";
             }
             catch (Exception)
             {
-                _status.Text = $"Сервер {host}:{port} не отвечает";
+                _status.Text = "Сервер не отвечает";
             }
         }
     }
