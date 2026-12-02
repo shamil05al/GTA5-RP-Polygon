@@ -462,7 +462,11 @@ bool EntityMap::ApplyAppearance(LocalEntity& entity) {
     const std::vector<uint8_t>& data = it->second;
     const size_t count = data.size() / 4;
 
-    for (size_t i = 0; i < count; ++i) {
+    // Сбрасываем дефолтные компоненты педа, иначе наша одежда
+    // «накладывается» поверх той, что выдала игра при создании
+    PED::SET_PED_DEFAULT_COMPONENT_VARIATION(entity.handle);
+
+    for (size_t i = 0; i < count && i < 12; ++i) {
         const int component = data[i * 4 + 0];
         const int drawable = data[i * 4 + 1];
         const int texture = data[i * 4 + 2];
