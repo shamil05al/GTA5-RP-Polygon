@@ -167,15 +167,37 @@ void EntityMap::Tick(float nowSeconds) {
                     TASK::TASK_SHOOT_AT_COORD(entity.handle, target.x, target.y, target.z, 800, 0);
                 }
             } else if (distanceSquared > 0.25f) {    // идёт
+                // Пед идёт задачей, но физика у каждого своя: если он упёрся
+                // в стену (например, владелец перепрыгнул), прогресса нет —
+                // тогда догоняем телепортом, иначе он «ходит на месте».
+                const float distance = std::sqrt(distanceSquared);
+
+                if (distance < entity.lastDistance - 0.15f) {
+                    entity.lastDistance = distance;
+                    entity.lastProgressSeconds = currentMs / 1000.f;
+                } else if (currentMs / 1000.f - entity.lastProgressSeconds > 0.7f) {
+                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(entity.handle, state.position.x,
+                                                        state.position.y, state.position.z,
+                                                        false, false, false);
+                    ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
+
+                    if (PED::IS_PED_IN_ANY_VEHICLE(entity.handle, false) == FALSE) {
+                        TASK::CLEAR_PED_TASKS(entity.handle);
+                    }
+
+                    entity.lastDistance = 1e9f;
+                    entity.lastProgressSeconds = currentMs / 1000.f;
+                }
+
                 // скорость берём из реальной скорости игрока (MOVE_SPEED, §3.2)
                 const gmp::Vec3 snapshotVelocity = entity.ring.Newest().velocity;
                 const float measured = std::sqrt(static_cast<float>(
                     snapshotVelocity.x * snapshotVelocity.x +
                     snapshotVelocity.y * snapshotVelocity.y +
                     snapshotVelocity.z * snapshotVelocity.z));
-                const float speed = measured > 0.1f ? std::min(measured + 0.3f, 8.0f) : 1.4f;
+                const float moveSpeed = measured > 0.1f ? std::min(measured + 0.3f, 8.0f) : 1.4f;
                 TASK::TASK_GO_STRAIGHT_TO_COORD(entity.handle, state.position.x, state.position.y,
-                                               state.position.z, speed, 800, state.heading, 0.2f);
+                                               state.position.z, moveSpeed, 800, state.heading, 0.2f);
             } else {
                 TASK::TASK_ACHIEVE_HEADING(entity.handle, state.heading, 300);
             }

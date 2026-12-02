@@ -207,7 +207,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.6.6", "0.6.6");
+    http.SetVersions("0.6.7", "0.6.7");
     http.SetStatusProvider([&connections]() {
         std::ostringstream json;
         json << "{\"players\":" << connections.Count() << "}";

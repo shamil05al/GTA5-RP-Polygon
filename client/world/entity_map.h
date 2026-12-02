@@ -28,7 +28,9 @@ struct LocalEntity {
     gmp::EntityNetId netId;
     EntityState state = EntityState::Pending;
     bool appearanceApplied = false;
-    uint8_t motionFlags = 0;   ///< ANIMATION_STATE с сервера   ///< CLOTHES_HASH уже применена
+    uint8_t motionFlags = 0;   ///< ANIMATION_STATE с сервера
+    float lastProgressSeconds = 0.f;  ///< когда пед последний раз приближался к цели
+    float lastDistance = 1e9f;        ///< прошлое расстояние до цели   ///< CLOTHES_HASH уже применена
 
     int handle = 0;
     int type = 0;              ///< gmp::EntityType
