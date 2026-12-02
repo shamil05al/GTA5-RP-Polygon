@@ -657,6 +657,21 @@ static void scriptMain() {
         if (!g_client.IsConnected()) {
             handshakeSent = false;
             g_authenticated = false;
+
+            // Автопереподключение (backoff 3 секунды): сервер можно
+            // перезапускать, не закрывая игру
+            static float nextReconnect = 0.f;
+            if (now >= nextReconnect) {
+                nextReconnect = now + 3.f;
+
+                g_client.Reset();
+                g_client.Shutdown();
+
+                if (g_client.Connect(g_serverHost, g_serverPort)) {
+                    Log("[клиент] переподключение к %s:%u", g_serverHost.c_str(), g_serverPort);
+                }
+            }
+
             WAIT(100);
             continue;
         }
@@ -725,6 +740,21 @@ static void scriptMain() {
         overlay.rttMs = g_rttMs;
         g_overlay.Draw(overlay);
         DrawNameTags();
+
+        // F9 — переподключиться к серверу без выхода из игры
+        static bool f9Pressed = false;
+        const bool f9Down = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+
+        if (f9Down && !f9Pressed) {
+            Log("[клиент] ручное переподключение");
+            g_client.Reset();
+            g_client.Shutdown();
+            g_client.Connect(g_serverHost, g_serverPort);
+            g_authenticated = false;
+            handshakeSent = false;
+        }
+
+        f9Pressed = f9Down;
 
         // F5 — попросить сервер заспавнить машину (BAN-2: сам не создаём)
         static bool f5Pressed = false;
