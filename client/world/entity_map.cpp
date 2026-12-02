@@ -43,7 +43,13 @@ bool EntityMap::EnsureSpawned(LocalEntity& entity) {
                 // Одежда одна для всех (ТЗ §3.2 CLOTHES_HASH): пока персонаж
                 // не переоделся, показываем дефолтный комплект модели —
                 // он одинаков на любом клиенте, в отличие от random.
-                PED::SET_PED_DEFAULT_COMPONENT_VARIATION(entity.handle);
+                // Одежда одна для всех: майка, брюки, обувь.
+                // Индексы проверены на mp_m_freemode_01.
+                PED::SET_PED_COMPONENT_VARIATION(entity.handle, 8, 15, 0, 0);   // майка
+                PED::SET_PED_COMPONENT_VARIATION(entity.handle, 3, 0, 0, 0);    // верх
+                PED::SET_PED_COMPONENT_VARIATION(entity.handle, 11, 0, 0, 0);   // без куртки
+                PED::SET_PED_COMPONENT_VARIATION(entity.handle, 4, 0, 0, 0);    // брюки
+                PED::SET_PED_COMPONENT_VARIATION(entity.handle, 6, 1, 0, 0);    // обувь
                 entity.appearanceApplied = true;
             }
         }
@@ -158,7 +164,11 @@ void EntityMap::Tick(float nowSeconds) {
                 // тогда догоняем телепортом, иначе он «ходит на месте».
                 const float distance = std::sqrt(distanceSquared);
 
-                if (distance < entity.lastDistance - 0.15f) {
+                // в прыжке/падении телепорт запрещён: иначе прыжок выглядит
+                // как перемещение рывком
+                if ((entity.motionFlags & 8) != 0) {
+                    entity.lastProgressSeconds = currentMs / 1000.f;
+                } else if (distance < entity.lastDistance - 0.15f) {
                     entity.lastDistance = distance;
                     entity.lastProgressSeconds = currentMs / 1000.f;
                 } else if (currentMs / 1000.f - entity.lastProgressSeconds > 0.7f) {

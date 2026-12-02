@@ -85,40 +85,6 @@ void Log(const char* format, ...) {
 
 /// Спавн заглушки: несколько машин и педов рядом со стартовой точкой,
 /// чтобы было что синхронизировать до появления менеджера населения.
-void SpawnStubPopulation(EntityRegistry& registry, uint32_t tick) {
-    struct Stub {
-        EntityType type;
-        float x;
-        float y;
-        float z;
-        float heading;
-    };
-
-    const Stub stubs[] = {
-        {EntityType::Vehicle, 200.0f, -800.0f, 30.0f, 90.0f},    // sultan
-        {EntityType::Vehicle, 215.0f, -805.0f, 30.0f, 180.0f},   // sultan
-        {EntityType::Vehicle, 230.0f, -795.0f, 30.0f, 45.0f},    // police
-        {EntityType::Ped, 205.0f, -810.0f, 30.0f, 0.0f},
-        {EntityType::Ped, 210.0f, -815.0f, 30.0f, 120.0f},
-        {EntityType::Ped, 220.0f, -812.0f, 30.0f, 240.0f},
-    };
-
-    // модели: sultan, police, a_m_y_skater_01 (проверенные joaat-хеши)
-    const uint32_t models[] = {970598228u, 970598228u, 2046537925u,
-                               3251894647u, 3251894647u, 3251894647u};
-
-    size_t index = 0;
-    for (const Stub& stub : stubs) {
-        registry.Create(stub.type, models[index++], Vec3(stub.x, stub.y, stub.z), stub.heading,
-                        /*ownerClientId*/ 0, AuthorityMode::StaticFrozen, tick);
-    }
-
-    Log("Создано %zu заглушек мира", sizeof(stubs) / sizeof(stubs[0]));
-}
-
-}  // namespace
-
-
 /// Отправляет одну дельту StateBag (§3.2) в соединение.
 void SendStateBagDelta(GnsServer& server, uint64_t connection, uint64_t entityId, StateKey key,
                        const StateValue& value, uint32_t tick) {
@@ -166,6 +132,37 @@ StateValue PackClothes(const std::vector<uint8_t>& appearance) {
 
     return StateValue{bytes};
 }
+
+void SpawnStubPopulation(EntityRegistry& registry, uint32_t tick) {
+    struct Stub {
+        EntityType type;
+        uint32_t model;
+        float x;
+        float y;
+        float z;
+        float heading;
+    };
+
+    // Модели: sultan, police, a_m_y_skater_01 (проверенные joaat-хеши).
+    // Z = 31.0 — уровень асфальта парковки; на 30.0 машины утопали в бетоне.
+    const Stub stubs[] = {
+        {EntityType::Vehicle, 970598228u, 198.0f, -795.0f, 31.0f, 90.0f},
+        {EntityType::Vehicle, 970598228u, 210.0f, -795.0f, 31.0f, 90.0f},
+        {EntityType::Vehicle, 2046537925u, 222.0f, -795.0f, 31.0f, 90.0f},
+        {EntityType::Ped, 3251894647u, 203.0f, -805.0f, 30.2f, 0.0f},
+        {EntityType::Ped, 3251894647u, 212.0f, -808.0f, 30.2f, 120.0f},
+        {EntityType::Ped, 3251894647u, 221.0f, -804.0f, 30.2f, 240.0f},
+    };
+
+    for (const Stub& stub : stubs) {
+        registry.Create(stub.type, stub.model, Vec3(stub.x, stub.y, stub.z), stub.heading,
+                        /*ownerClientId*/ 0, AuthorityMode::StaticFrozen, tick);
+    }
+
+    Log("Создано %zu заглушек мира", sizeof(stubs) / sizeof(stubs[0]));
+}
+
+}  // namespace
 
 int main(int /*argc*/, char** /*argv*/) {
     const ServerConfig config = ServerConfig::Load("config/server_config.json");
@@ -528,9 +525,11 @@ int main(int /*argc*/, char** /*argv*/) {
                                       static_cast<float>(rawY) / 2000.f,
                                       static_cast<float>(rawZ) / 2000.f);
 
-                state.rotation = Quat(static_cast<float>(rawRotX) / 100.f,
-                                      static_cast<float>(rawRotY) / 100.f,
-                                      static_cast<float>(rawRotZ) / 100.f, 1.f);
+                // В третьем поле приходит heading в градусах (см. QuantizeAngle)
+                const float headingDegrees = static_cast<float>(rawRotZ) / 100.f;
+                // кватернион поворота вокруг вертикали
+                const float halfAngle = headingDegrees * 3.14159265f / 360.f;
+                state.rotation = Quat(0.f, 0.f, std::sin(halfAngle), std::cos(halfAngle));
 
                 // VELOCITY и MOVE_SPEED по ТЗ §3.2: без них интерполяция и
                 // анимация чужих педов угадываются
@@ -677,32 +676,6 @@ int main(int /*argc*/, char** /*argv*/) {
             }
         }
 
-        // Серверные НПЦ ходят по кругу: так видно, что синхронизация живая (§2.6)
-        {
-            static double npcAccumulator = 0.0;
-            static float npcAngle = 0.f;
-            npcAccumulator += deltaSeconds;
-
-            if (npcAccumulator >= 0.05) {
-                npcAccumulator = 0.0;
-                npcAngle += 0.02f;
-
-                for (const auto& entityPair : registry.Map()) {
-                    NetEntity& entity = const_cast<NetEntity&>(entityPair.second);
-
-                    if (entity.type != EntityType::PlayerPed && entity.type != EntityType::Ped) continue;
-                    if (entity.authority != AuthorityMode::StaticFrozen) continue;
-
-                    const float radius = 6.f;
-                    const Vec3 next(entity.position.x + std::cos(npcAngle) * 0.08f,
-                                    entity.position.y + std::sin(npcAngle) * 0.08f,
-                                    entity.position.z);
-
-                    registry.ApplyState(entity.netId.id, entity.netId.generation, next,
-                                        entity.rotation, Vec3(), tick);
-                }
-            }
-        }
         // раз в секунду сообщаем клиентам онлайн и время суток (для HUD)
         infoAccumulator += deltaSeconds;
         if (infoAccumulator >= 1.0) {

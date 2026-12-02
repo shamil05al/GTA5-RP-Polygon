@@ -245,7 +245,9 @@ void SendMyState() {
 
     const Vector3 position = ENTITY::GET_ENTITY_COORDS(player, true);
     const Vector3 velocity = ENTITY::GET_ENTITY_VELOCITY(player);
-    const Vector3 rotation = ENTITY::GET_ENTITY_ROTATION(player, 0);
+    // Направление: heading в градусах. Раньше слали Euler-углы и сервер
+    // собирал из них кватернион — из-за этого пед смотрел не туда.
+    const float heading = ENTITY::GET_ENTITY_HEADING(player);
 
     std::vector<uint8_t> buffer;
     gmp::ByteWriter writer(buffer);
@@ -255,9 +257,9 @@ void SendMyState() {
     writer.I32(gmp::QuantizePos(position.x));
     writer.I32(gmp::QuantizePos(position.y));
     writer.I32(gmp::QuantizePos(position.z));
-    writer.I16(gmp::QuantizeAngle(rotation.x));
-    writer.I16(gmp::QuantizeAngle(rotation.y));
-    writer.I16(gmp::QuantizeAngle(rotation.z));
+    writer.I16(0);
+    writer.I16(0);
+    writer.I16(gmp::QuantizeAngle(heading));
 
     // VELOCITY и MOVE_SPEED (ТЗ §3.2): по ним клиенты понимают, идёт игрок или бежит
     writer.I16(static_cast<int16_t>(std::clamp(velocity.x * 100.f, -32700.f, 32700.f)));
