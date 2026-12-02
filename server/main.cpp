@@ -373,7 +373,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.45", "0.9.45");
+    http.SetVersions("0.9.46", "0.9.46");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -1081,7 +1081,15 @@ int main(int /*argc*/, char** /*argv*/) {
 
             for (ClientSession* session : connections.All()) {
                 if (session->state != SessionState::Spawned) continue;
-                interest.SetPosition(session->clientId, session->position, session->dimension);
+                // Берём позицию из реестра: session->position может отставать
+                // (спавн, валидация), из-за чего один видит другого, а второй нет
+                const auto entityIt = playerEntities.find(session->clientId);
+                if (entityIt == playerEntities.end()) continue;
+
+                const NetEntity* entity = registry.Find(entityIt->second);
+                if (entity == nullptr) continue;
+
+                interest.SetPosition(session->clientId, entity->position, session->dimension);
             }
 
             interest.Update(registry.Map());
