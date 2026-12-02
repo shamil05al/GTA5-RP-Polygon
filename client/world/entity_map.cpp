@@ -192,8 +192,23 @@ void EntityMap::Tick(float nowSeconds) {
                     snapshotVelocity.y * snapshotVelocity.y +
                     snapshotVelocity.z * snapshotVelocity.z));
                 const float moveSpeed = measured > 0.1f ? std::min(measured + 0.3f, 8.0f) : 1.4f;
-                TASK::TASK_GO_STRAIGHT_TO_COORD(entity.handle, state.position.x, state.position.y,
-                                               state.position.z, moveSpeed, 800, state.heading, 0.2f);
+                // ТЗ (критерии приёмки): ≤5 пересозданий task за 10 с.
+                // Выдаём задачу только если цель сместилась больше 2 м
+                // или прошло 2 секунды — иначе task thrash.
+                const float nowSeconds = currentMs / 1000.f;
+                const float dxTask = state.position.x - entity.taskTarget.x;
+                const float dyTask = state.position.y - entity.taskTarget.y;
+                const float dzTask = state.position.z - entity.taskTarget.z;
+                const float targetMovedSquared = dxTask * dxTask + dyTask * dyTask + dzTask * dzTask;
+
+                if (targetMovedSquared > 4.f || nowSeconds - entity.taskSeconds > 2.f) {
+                    entity.taskTarget = state.position;
+                    entity.taskSeconds = nowSeconds;
+
+                    TASK::TASK_GO_STRAIGHT_TO_COORD(entity.handle, state.position.x,
+                                                    state.position.y, state.position.z,
+                                                    moveSpeed, 800, state.heading, 0.2f);
+                }
             } else {
                 TASK::TASK_ACHIEVE_HEADING(entity.handle, state.heading, 300);
             }

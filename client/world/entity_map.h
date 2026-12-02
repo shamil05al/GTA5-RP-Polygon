@@ -29,6 +29,8 @@ struct LocalEntity {
     EntityState state = EntityState::Pending;
     bool appearanceApplied = false;
     uint8_t motionFlags = 0;   ///< ANIMATION_STATE с сервера
+    gmp::Vec3 taskTarget;              ///< куда выдали задачу
+    float taskSeconds = -100.f;        ///< когда выдали задачу
     float lastProgressSeconds = 0.f;  ///< когда пед последний раз приближался к цели
     float lastDistance = 1e9f;        ///< прошлое расстояние до цели   ///< CLOTHES_HASH уже применена
 
