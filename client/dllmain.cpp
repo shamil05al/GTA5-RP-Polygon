@@ -58,6 +58,8 @@ constexpr double kStateInterval = 0.033;  // 30 Гц: меньше задерж�
 polygon::GnsClient g_client;
 polygon::EntityMap g_entities;
 
+float g_lastAppearanceSeconds = 0.f;
+
 /// Точка появления из рукопожатия — нужна для респавна без ожидания сервера
 gmp::Vec3 g_spawnPoint{205.f, -800.f, 30.5f};
 float g_spawnHeading = 0.f;
@@ -247,10 +249,19 @@ void SendMyAppearance() {
         written++;
     }
 
-    if (written == 0) return;
+    // Отправляем только если одежда изменилась: тогда «переоделся»
+    // тоже дойдёт до других, а не только первый вход
+    static std::vector<uint8_t> lastSent;
 
+    const bool changed = lastSent.size() != buffer.size() ||
+                         !std::equal(lastSent.begin(), lastSent.end(), buffer.begin());
+
+    if (!changed) return;
+
+    lastSent = buffer;
     g_client.Send(buffer.data(), buffer.size(), true);
     g_appearanceSent = true;
+    g_lastAppearanceSeconds = static_cast<float>(NowSeconds());
     Log("[клиент] одежда отправлена (%d компонентов)", written);
 }
 
@@ -805,7 +816,15 @@ static void scriptMain() {
 
         // Свою одежду пока не отправляем: у всех дефолтный комплект (§3.2).
         // Когда появится создание персонажа, здесь будет CLOTHES_HASH из базы.
-        if (g_authenticated && !g_appearanceSent && PLAYER::PLAYER_PED_ID() != 0) {
+        // Проверяем одежду регулярно: смена комплекта должна доходить до других
+        static float nextAppearanceCheck = 0.f;
+
+        if (g_authenticated && now >= nextAppearanceCheck && PLAYER::PLAYER_PED_ID() != 0) {
+            nextAppearanceCheck = static_cast<float>(now) + 1.0f;
+            SendMyAppearance();
+        }
+
+        if (false) {
             g_appearanceSent = true;
         }
 
