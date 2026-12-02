@@ -30,6 +30,15 @@ namespace PolygonLauncher
         private static readonly Color Warn = Color.FromArgb(245, 158, 11);
         private static readonly Color Bad = Color.FromArgb(239, 68, 68);
 
+        /// <summary>Файлы прежних сборок: уносим в Polygon_backup, чтобы не мешали.</summary>
+        private static readonly string[] ObsoletePatterns =
+        {
+            "GTACoOp*", "Polygon.Shared.dll", "Polygon.Client.dll", "RP.Hud*", "RP.Phone*",
+            "ScriptHookVDotNet*", "protobuf-net*", "LemonUI*", "Lidgren*", "MaxMind*",
+            "NAudio*", "Newtonsoft.Json.dll", "GeoLite2.mmdb", "ClientSettings.xml",
+            "System.Buffers.dll", "System.Memory.dll", "System.Collections.Immutable.dll",
+            "System.Numerics.Vectors.dll", "System.Runtime.CompilerServices.Unsafe.dll",
+        };
         private static readonly string[] ClientFiles =
         {
             "polygon_client.asi",
@@ -605,6 +614,8 @@ namespace PolygonLauncher
                 return;
             }
 
+            var cleaned = CleanupObsolete();
+
             var copied = 0;
             var failed = 0;
 
@@ -644,8 +655,46 @@ namespace PolygonLauncher
             RefreshClientStatus();
 
             _log.Text = failed == 0
-                ? $"Клиент установлен: {copied} файлов."
+                ? $"Клиент установлен: {copied} файлов." + (cleaned > 0 ? $" Убрано старое: {cleaned}." : "")
                 : $"Установлено {copied}, ошибок {failed}. Закрой игру и повтори.";
+        }
+
+        /// <summary>
+        /// Уносит файлы прежних сборок (C#-моды, GTACoop) в Polygon_backup.
+        /// Возвращает число убранных файлов.
+        /// </summary>
+        private int CleanupObsolete()
+        {
+            var backup = Path.Combine(GameDir, "Polygon_backup");
+            var moved = 0;
+
+            var searchDirs = new[] { GameDir, Path.Combine(GameDir, "scripts") };
+
+            foreach (var dir in searchDirs)
+            {
+                if (!Directory.Exists(dir)) continue;
+
+                foreach (var pattern in ObsoletePatterns)
+                {
+                    foreach (var file in Directory.GetFiles(dir, pattern))
+                    {
+                        try
+                        {
+                            Directory.CreateDirectory(backup);
+                            var target = Path.Combine(backup, Path.GetFileName(file));
+                            if (File.Exists(target)) File.Delete(target);
+                            File.Move(file, target);
+                            moved++;
+                        }
+                        catch (Exception)
+                        {
+                            // файл занят игрой — пропускаем, уберётся в следующий раз
+                        }
+                    }
+                }
+            }
+
+            return moved;
         }
 
         // -------------------------------------------------------------- сервер

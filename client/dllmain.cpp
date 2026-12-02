@@ -298,18 +298,34 @@ void scriptMain() {
 DWORD WINAPI RegisterThread(LPVOID parameter) {
     const HMODULE instance = static_cast<HMODULE>(parameter);
 
-    // ASI-лоадер (dinput8) грузит нас раньше ScriptHookV, поэтому ждём его
-    for (int attempt = 0; attempt < 600; ++attempt) {   // ~60 секунд
+    // ASI-лоадер грузит только *.asi, а ScriptHookV.dll — обычная DLL.
+    // Раньше его подтягивал SHVDN; теперь грузим сами, чтобы не зависеть от него.
+    if (GetModuleHandleA("ScriptHookV.dll") == nullptr) {
+        const HMODULE shv = LoadLibraryA("ScriptHookV.dll");
+        Log(shv != nullptr ? "[клиент] ScriptHookV загружен нами"
+                           : "[клиент] не удалось загрузить ScriptHookV.dll");
+    }
+
+    // ASI-лоадер (dinput8) грузит нас раньше ScriptHookV, а тот появляется
+    // только когда игра догрузится — ждём до 10 минут, отмечая прогресс
+    constexpr int kAttempts = 6000;   // 6000 * 100 мс = 10 минут
+
+    for (int attempt = 0; attempt < kAttempts; ++attempt) {
         if (polygon::ShvBridgeReady()) {
             scriptRegister(instance, scriptMain);
-            Log("[клиент] зарегистрирован в ScriptHookV (попытка %d)", attempt);
+            Log("[клиент] зарегистрирован в ScriptHookV (попытка %d, %.0f с)",
+                attempt, attempt * 0.1);
             return 0;
+        }
+
+        if (attempt > 0 && attempt % 300 == 0) {
+            Log("[клиент] жду ScriptHookV: %.0f с", attempt * 0.1);
         }
 
         Sleep(100);
     }
 
-    Log("[клиент] ScriptHookV не найден за 60 секунд");
+    Log("[клиент] ScriptHookV не найден за 10 минут");
     return 0;
 }
 
