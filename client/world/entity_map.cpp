@@ -160,6 +160,16 @@ void EntityMap::Tick(float nowSeconds) {
                 continue;
             }
 
+            // Если в машине сидит любой пед, её физикой тоже управляет игра:
+            // иначе телепорт бьёт машину и выкидывает водителя
+            {
+                const Vehicle driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(entity.handle, -1, false);
+                if (driver != 0) {
+                    ++it;
+                    continue;
+                }
+            }
+
             // Чужие машины: мягкая коррекция, только если ушли далеко.
             // Скорость не обнуляем — иначе машина висит в воздухе.
             const Vector3 currentVehicle = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
@@ -173,6 +183,36 @@ void EntityMap::Tick(float nowSeconds) {
                 ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
             }
         } else {
+            // ANIMATION_STATE бит 4: игрок в машине. Сажаем педа внутрь,
+            // иначе он «вылетает» из неё и бьёт её каждую секунду
+            if ((entity.motionFlags & 4) != 0) {
+                const Vehicle myVehicle = PED::GET_VEHICLE_PED_IS_IN(entity.handle, false);
+
+                if (myVehicle == 0) {
+                    // ищем ближайшую машину и сажаем один раз
+                    const Vector3 pedPos = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
+
+                    for (const auto& other : entities_) {
+                        if (other.second.type != static_cast<int>(gmp::EntityType::Vehicle)) continue;
+                        if (other.second.handle == 0) continue;
+                        if (!ENTITY::DOES_ENTITY_EXIST(other.second.handle)) continue;
+
+                        const Vector3 carPos = ENTITY::GET_ENTITY_COORDS(other.second.handle, true);
+                        const float dx = pedPos.x - carPos.x;
+                        const float dy = pedPos.y - carPos.y;
+                        const float dz = pedPos.z - carPos.z;
+
+                        if (dx * dx + dy * dy + dz * dz > 36.f) continue;   // 6 м
+
+                        PED::SET_PED_INTO_VEHICLE(entity.handle, other.second.handle, -1);
+                        break;
+                    }
+                }
+
+                ++it;
+                continue;
+            }
+
             // Пед идёт задачей — тогда видна анимация ходьбы/бега,
             // а не скольжение без движения ног (ТЗ §2.9 behavior_ped).
             const Vector3 current = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
@@ -246,7 +286,7 @@ void EntityMap::Tick(float nowSeconds) {
                 const float dzTask = state.position.z - entity.taskTarget.z;
                 const float targetMovedSquared = dxTask * dxTask + dyTask * dyTask + dzTask * dzTask;
 
-                if (targetMovedSquared > 4.f || nowSeconds - entity.taskSeconds > 2.f) {
+                if (targetMovedSquared > 0.25f || nowSeconds - entity.taskSeconds > 0.35f) {
                     entity.taskTarget = state.position;
                     entity.taskSeconds = nowSeconds;
 
