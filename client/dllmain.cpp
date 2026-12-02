@@ -506,6 +506,14 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
                 case gmp::StateKey::AnimationState:
                     if (const int32_t* flags = std::get_if<int32_t>(&value)) {
                         g_entityMotion[entityId] = static_cast<uint8_t>(*flags);
+
+            // диагностика посадки: видно, приходит ли флаг «в машине»
+            if (true) {
+                Log("[клиент] флаги %llu: %u (в машине: %s)",
+                    static_cast<unsigned long long>(entityId),
+                    static_cast<unsigned int>(*flags),
+                    ((*flags) & 4) ? "да" : "нет");
+            }
                         g_entities.SetMotionFlags(entityId, static_cast<uint8_t>(*flags));
                     }
                     break;
