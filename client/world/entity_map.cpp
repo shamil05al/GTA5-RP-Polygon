@@ -6,6 +6,7 @@
 #include "main.h"
 #include "natives.h"
 
+
 namespace polygon {
 
 namespace {
@@ -335,26 +336,40 @@ void EntityMap::Tick(float nowSeconds) {
                 }
 
                 if (targetVehicle != 0) {
-                    // §2.9: посадка нативной задачей — проигрывается анимация,
-                    // пед «прилипает» к сиденью, а не телепортируется
-                    if (PED::GET_VEHICLE_PED_IS_IN(entity.handle, false) != targetVehicle) {
-                        TASK::CLEAR_PED_TASKS_IMMEDIATELY(entity.handle);
+                    const Vehicle inside = PED::GET_VEHICLE_PED_IS_IN(entity.handle, false);
 
-                        // отключаем коллизию педа с этой машиной на время посадки,
-                        // иначе физика выталкивает его и он «бьётся»
+                    if (inside != targetVehicle) {
+                        // Ещё не в машине: сбрасываем задачи и сажаем нативом
+                        TASK::CLEAR_PED_TASKS_IMMEDIATELY(entity.handle);
                         ENTITY::SET_ENTITY_COLLISION(entity.handle, false, false);
                         TASK::TASK_WARP_PED_INTO_VEHICLE(entity.handle, targetVehicle, seatIndex);
 
                         entity.seatSeconds = currentMs / 1000.f;
+                    } else {
+                        // Уже в машине: возвращаем коллизии, иначе пед
+                        // «проваливается» и не реагирует на мир
+                        ENTITY::SET_ENTITY_COLLISION(entity.handle, true, true);
+                        entity.seatSeconds = 0.f;
                     }
 
-                    // через 0.5 с возвращаем коллизию, если посадка не удалась
-                    if (entity.seatSeconds > 0.f && currentMs / 1000.f - entity.seatSeconds > 0.5f) {
-                        entity.seatSeconds = 0.f;
+                    // Журнал: один раз на попытку, чтобы видеть результат
+                    if (entity.seatSeconds > 0.f &&
+                        currentMs / 1000.f - entity.seatSeconds > 0.6f) {
+                        const bool seated =
+                            PED::GET_VEHICLE_PED_IS_IN(entity.handle, false) == targetVehicle;
 
-                        if (PED::GET_VEHICLE_PED_IS_IN(entity.handle, false) == 0) {
+
+                        if (!seated) {
+                            // запасной путь: ставим педа в машину напрямую
+                            ENTITY::SET_ENTITY_COORDS(entity.handle,
+                                                      ENTITY::GET_ENTITY_COORDS(targetVehicle, true).x,
+                                                      ENTITY::GET_ENTITY_COORDS(targetVehicle, true).y,
+                                                      ENTITY::GET_ENTITY_COORDS(targetVehicle, true).z,
+                                                      false, false, false, false);
                             ENTITY::SET_ENTITY_COLLISION(entity.handle, true, true);
                         }
+
+                        entity.seatSeconds = 0.f;
                     }
                 }
 
