@@ -177,9 +177,32 @@ void EntityMap::Tick(float nowSeconds) {
             const float vdy = state.position.y - currentVehicle.y;
             const float vdz = state.position.z - currentVehicle.z;
 
-            if (vdx * vdx + vdy * vdy + vdz * vdz > 2.25f) {   // больше 1.5 м
+            const float carDistance = std::sqrt(vdx * vdx + vdy * vdy + vdz * vdz);
+
+            if (carDistance > 15.f) {
+                // далеко — телепорт (машина потерялась/респавн)
                 ENTITY::SET_ENTITY_COORDS(entity.handle, state.position.x, state.position.y,
                                           state.position.z, false, false, false, true);
+                ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
+            } else if (carDistance > 0.2f) {
+                // Velocity-based correction: машина докатывается сама,
+                // подвеска отрабатывает — без дрожи
+                const float gain = 4.0f;
+                const float maxSpeed = 25.0f;
+
+                float vx = vdx * gain;
+                float vy = vdy * gain;
+                float vz = vdz * gain;
+
+                const float speed = std::sqrt(vx * vx + vy * vy + vz * vz);
+                if (speed > maxSpeed) {
+                    const float scale = maxSpeed / speed;
+                    vx *= scale;
+                    vy *= scale;
+                    vz *= scale;
+                }
+
+                ENTITY::SET_ENTITY_VELOCITY(entity.handle, vx, vy, vz);
                 ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
             }
         } else {
@@ -213,88 +236,39 @@ void EntityMap::Tick(float nowSeconds) {
                 continue;
             }
 
-            // Пед идёт задачей — тогда видна анимация ходьбы/бега,
-            // а не скольжение без движения ног (ТЗ §2.9 behavior_ped).
-            const Vector3 current = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
-            const float dx = state.position.x - current.x;
-            const float dy = state.position.y - current.y;
-            const float dz = state.position.z - current.z;
-            const float distanceSquared = dx * dx + dy * dy + dz * dz;
+            // Velocity-based correction (как в FiveM): пед не телепортируется,
+            // а «докатывается» до интерполированной точки. Физика GTA сама
+            // проигрывает анимацию ходьбы/бега.
+            const Vector3 currentPed = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
 
-            if (distanceSquared > 2500.f) {          // дальше 50 м — это телепорт/респавн
+            const float pdx = state.position.x - currentPed.x;
+            const float pdy = state.position.y - currentPed.y;
+            const float pdz = state.position.z - currentPed.z;
+            const float pedDistance = std::sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+
+            if (pedDistance > 10.f) {
+                // далеко — это респавн/телепорт владельца
                 ENTITY::SET_ENTITY_COORDS(entity.handle, state.position.x, state.position.y,
                                           state.position.z, false, false, false, true);
-            } else if ((entity.motionFlags & 8) != 0) {
-                // прыжок: задача даёт нормальную анимацию
-                static float nextJump = 0.f;
-                const float nowSeconds = currentMs / 1000.f;
-                if (nowSeconds > nextJump) {
-                    nextJump = nowSeconds + 0.8f;
-                    TASK::TASK_JUMP(entity.handle, true, 0, 0);
-                }
-            } else if ((entity.motionFlags & 16) != 0) {
-                // стрельба: целимся-стреляем вперёд от педа
-                static float nextShot = 0.f;
-                const float nowSeconds = currentMs / 1000.f;
-                if (nowSeconds > nextShot) {
-                    nextShot = nowSeconds + 0.35f;
+            } else if (pedDistance > 0.05f) {
+                const float gain = 8.0f;
+                const float maxSpeed = 8.0f;
 
-                    const Vector3 target = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
-                        entity.handle, 0.f, 12.f, 0.2f);
-                    TASK::TASK_SHOOT_AT_COORD(entity.handle, target.x, target.y, target.z, 800, 0);
-                }
-            } else if (distanceSquared > 0.25f) {    // идёт
-                // Пед идёт задачей, но физика у каждого своя: если он упёрся
-                // в стену (например, владелец перепрыгнул), прогресса нет —
-                // тогда догоняем телепортом, иначе он «ходит на месте».
-                const float distance = std::sqrt(distanceSquared);
+                float vx = pdx * gain;
+                float vy = pdy * gain;
+                float vz = pdz * gain;
 
-                // в прыжке/падении телепорт запрещён: иначе прыжок выглядит
-                // как перемещение рывком
-                if ((entity.motionFlags & 8) != 0) {
-                    entity.lastProgressSeconds = currentMs / 1000.f;
-                } else if (distance < entity.lastDistance - 0.15f) {
-                    entity.lastDistance = distance;
-                    entity.lastProgressSeconds = currentMs / 1000.f;
-                } else if (currentMs / 1000.f - entity.lastProgressSeconds > 0.7f) {
-                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(entity.handle, state.position.x,
-                                                        state.position.y, state.position.z,
-                                                        false, false, false);
-                    ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
-
-                    if (PED::IS_PED_IN_ANY_VEHICLE(entity.handle, false) == FALSE) {
-                        TASK::CLEAR_PED_TASKS(entity.handle);
-                    }
-
-                    entity.lastDistance = 1e9f;
-                    entity.lastProgressSeconds = currentMs / 1000.f;
+                const float speed = std::sqrt(vx * vx + vy * vy + vz * vz);
+                if (speed > maxSpeed) {
+                    const float scale = maxSpeed / speed;
+                    vx *= scale;
+                    vy *= scale;
+                    vz *= scale;
                 }
 
-                // скорость берём из реальной скорости игрока (MOVE_SPEED, §3.2)
-                const gmp::Vec3 snapshotVelocity = entity.ring.Newest().velocity;
-                const float measured = std::sqrt(static_cast<float>(
-                    snapshotVelocity.x * snapshotVelocity.x +
-                    snapshotVelocity.y * snapshotVelocity.y +
-                    snapshotVelocity.z * snapshotVelocity.z));
-                const float moveSpeed = measured > 0.1f ? std::min(measured + 0.3f, 8.0f) : 1.4f;
-                // ТЗ (критерии приёмки): ≤5 пересозданий task за 10 с.
-                // Выдаём задачу только если цель сместилась больше 2 м
-                // или прошло 2 секунды — иначе task thrash.
-                const float nowSeconds = currentMs / 1000.f;
-                const float dxTask = state.position.x - entity.taskTarget.x;
-                const float dyTask = state.position.y - entity.taskTarget.y;
-                const float dzTask = state.position.z - entity.taskTarget.z;
-                const float targetMovedSquared = dxTask * dxTask + dyTask * dyTask + dzTask * dzTask;
+                ENTITY::SET_ENTITY_VELOCITY(entity.handle, vx, vy, vz);
 
-                if (targetMovedSquared > 0.25f || nowSeconds - entity.taskSeconds > 0.35f) {
-                    entity.taskTarget = state.position;
-                    entity.taskSeconds = nowSeconds;
-
-                    TASK::TASK_GO_STRAIGHT_TO_COORD(entity.handle, state.position.x,
-                                                    state.position.y, state.position.z,
-                                                    moveSpeed, 800, state.heading, 0.2f);
-                }
-            } else {
+                // поворот доворачиваем, чтобы пед смотрел по движению
                 TASK::TASK_ACHIEVE_HEADING(entity.handle, state.heading, 300);
             }
         }
