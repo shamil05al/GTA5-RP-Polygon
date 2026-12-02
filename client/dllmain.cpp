@@ -531,7 +531,19 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
         const float z = reader.Float();
         const float heading = reader.Float();
 
+        // Full Sync: одежда приходит вместе с созданием
+        const uint8_t appearanceLength = reader.U8();
+        std::vector<uint8_t> appearance;
+
+        for (uint8_t i = 0; i < appearanceLength && !reader.Failed(); ++i) {
+            appearance.push_back(reader.U8());
+        }
+
         if (reader.Failed()) return;
+
+        if (!appearance.empty()) {
+            g_entities.SetAppearance(entityId, appearance);
+        }
 
         g_entities.CreateFromServer(entityId, entityType, modelHash,
                                     gmp::Vec3(x, y, z), heading,

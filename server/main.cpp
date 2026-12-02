@@ -374,7 +374,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.47", "0.9.47");
+    http.SetVersions("0.9.48", "0.9.48");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -1131,6 +1131,32 @@ int main(int /*argc*/, char** /*argv*/) {
                     createWriter.Float(entity.position.y);
                     createWriter.Float(entity.position.z);
                     createWriter.Float(entity.heading);
+
+                    // Full Sync внешности (§3.2): одежда идёт сразу в пакете
+                    // создания, чтобы наблюдатель применил её до синхронизации
+                    // позиции и не получил «дефолтного» педа
+                    {
+                        std::vector<uint8_t> appearanceBlob;
+
+                        if (entity.type == EntityType::PlayerPed) {
+                            for (ClientSession* other : connections.All()) {
+                                const auto playerEntity = playerEntities.find(other->clientId);
+
+                                if (playerEntity != playerEntities.end() &&
+                                    playerEntity->second == entity.netId.id) {
+                                    appearanceBlob = other->appearance;
+                                    break;
+                                }
+                            }
+                        }
+
+                        const size_t count = std::min<size_t>(appearanceBlob.size(), 60);
+                        createWriter.U8(static_cast<uint8_t>(count));
+
+                        for (size_t i = 0; i < count; ++i) {
+                            createWriter.U8(appearanceBlob[i]);
+                        }
+                    }
 
                     server.Send(session->connection, createBuffer.data(), createBuffer.size(), true);
                     session->knownEntities.insert(entityPair.first);
