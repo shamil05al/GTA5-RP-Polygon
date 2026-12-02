@@ -194,6 +194,16 @@ void EntityMap::Tick(float nowSeconds) {
                     }
                 }
             }
+            // Данные могли устареть (владелец вышел, состояние не идёт):
+            // тогда НЕ тянем машину к старой точке, иначе она телепортится
+            // туда, где сидел прежний водитель
+            const bool dataFresh = (currentMs / 1000.f - entity.lastSeenSeconds) < 1.2f;
+
+            if (!dataFresh) {
+                ++it;
+                continue;
+            }
+
             const float carDistance = std::sqrt(vdx * vdx + vdy * vdy + vdz * vdz);
 
             if (carDistance > 15.f) {
