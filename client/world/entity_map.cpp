@@ -11,7 +11,9 @@ namespace polygon {
 namespace {
 constexpr float kMaxExtrapolationMs = 200.f;
 constexpr float kInterpDelayMs = 120.f;
-constexpr float kDespawnSeconds = 6.f;
+// Дельта-сжатие не присылает неизменившиеся сущности, поэтому таймаут
+// должен быть большим: удаление выполняет EntityDestroy
+constexpr float kDespawnSeconds = 90.f;
 }  // namespace
 
 bool EntityMap::EnsureSpawned(LocalEntity& entity) {
@@ -138,10 +140,30 @@ void EntityMap::Tick(float nowSeconds) {
             entity.ring.Sample(currentMs - kInterpDelayMs, kMaxExtrapolationMs);
 
         if (entity.type == static_cast<int>(gmp::EntityType::Vehicle)) {
-            ENTITY::SET_ENTITY_VELOCITY(entity.handle, 0.f, 0.f, 0.f);
-            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(entity.handle, state.position.x, state.position.y,
-                                                state.position.z, false, false, false);
-            ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
+            const Ped myPlayer = PLAYER::PLAYER_PED_ID();
+            const bool iAmDriving = myPlayer != 0 &&
+                                    PED::IS_PED_IN_ANY_VEHICLE(myPlayer, false) != FALSE &&
+                                    PED::GET_VEHICLE_PED_IS_IN(myPlayer, false) == entity.handle;
+
+            // Машиной, в которой сижу, управляет игра — сеть её не трогает,
+            // иначе она не едет (ТЗ §6: owner client simulates)
+            if (iAmDriving) {
+                ++it;
+                continue;
+            }
+
+            // Чужие машины: мягкая коррекция, только если ушли далеко.
+            // Скорость не обнуляем — иначе машина висит в воздухе.
+            const Vector3 currentVehicle = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
+            const float vdx = state.position.x - currentVehicle.x;
+            const float vdy = state.position.y - currentVehicle.y;
+            const float vdz = state.position.z - currentVehicle.z;
+
+            if (vdx * vdx + vdy * vdy + vdz * vdz > 2.25f) {   // больше 1.5 м
+                ENTITY::SET_ENTITY_COORDS(entity.handle, state.position.x, state.position.y,
+                                          state.position.z, false, false, false, true);
+                ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
+            }
         } else {
             // Пед идёт задачей — тогда видна анимация ходьбы/бега,
             // а не скольжение без движения ног (ТЗ §2.9 behavior_ped).

@@ -357,7 +357,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.10", "0.9.10");
+    http.SetVersions("0.9.11", "0.9.11");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -625,9 +625,11 @@ int main(int /*argc*/, char** /*argv*/) {
                     const float headingRadians = session->heading * 3.14159265f / 180.f;
                     const float offset = 3.5f;
 
+                    // Z ниже на 0.5 м: машина должна сесть колёсами на асфальт,
+                    // а не появиться в воздухе
                     const Vec3 spawnPoint(session->position.x - std::sin(headingRadians) * offset,
                                           session->position.y + std::cos(headingRadians) * offset,
-                                          session->position.z);
+                                          session->position.z - 0.5f);
 
                     const EntityNetId vehicleNetId =
                         registry.Create(EntityType::Vehicle, modelHash, spawnPoint,
