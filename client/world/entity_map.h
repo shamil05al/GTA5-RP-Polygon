@@ -29,6 +29,7 @@ struct LocalEntity {
     EntityState state = EntityState::Pending;
     bool appearanceApplied = false;
     int appliedHealth = -1;
+    float seatSeconds = 0.f;   ///< когда попытались посадить в машину
     float appliedBodyHealth = -1.f;
     float appliedEngineHealth = -1.f;
     uint8_t motionFlags = 0;   ///< ANIMATION_STATE с сервера

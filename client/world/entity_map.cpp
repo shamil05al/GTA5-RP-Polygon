@@ -308,9 +308,26 @@ void EntityMap::Tick(float nowSeconds) {
                 }
 
                 if (targetVehicle != 0) {
-                    // если ещё не в ней — сажаем один раз
+                    // §2.9: посадка нативной задачей — проигрывается анимация,
+                    // пед «прилипает» к сиденью, а не телепортируется
                     if (PED::GET_VEHICLE_PED_IS_IN(entity.handle, false) != targetVehicle) {
-                        PED::SET_PED_INTO_VEHICLE(entity.handle, targetVehicle, -1);
+                        TASK::CLEAR_PED_TASKS_IMMEDIATELY(entity.handle);
+
+                        // отключаем коллизию педа с этой машиной на время посадки,
+                        // иначе физика выталкивает его и он «бьётся»
+                        ENTITY::SET_ENTITY_COLLISION(entity.handle, false, false);
+                        TASK::TASK_WARP_PED_INTO_VEHICLE(entity.handle, targetVehicle, -1);
+
+                        entity.seatSeconds = currentMs / 1000.f;
+                    }
+
+                    // через 0.5 с возвращаем коллизию, если посадка не удалась
+                    if (entity.seatSeconds > 0.f && currentMs / 1000.f - entity.seatSeconds > 0.5f) {
+                        entity.seatSeconds = 0.f;
+
+                        if (PED::GET_VEHICLE_PED_IS_IN(entity.handle, false) == 0) {
+                            ENTITY::SET_ENTITY_COLLISION(entity.handle, true, true);
+                        }
                     }
                 }
 
