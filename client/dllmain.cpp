@@ -151,6 +151,7 @@ void LoadConfig() {
     Log("[клиент] сервер %s:%u, имя %s", g_serverHost.c_str(), g_serverPort, g_playerName.c_str());
 }
 
+
 void SendHandshake() {
     std::vector<uint8_t> buffer;
     gmp::ByteWriter writer(buffer);
