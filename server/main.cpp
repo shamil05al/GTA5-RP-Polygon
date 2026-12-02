@@ -373,7 +373,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.37", "0.9.37");
+    http.SetVersions("0.9.38", "0.9.38");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -501,6 +501,34 @@ int main(int /*argc*/, char** /*argv*/) {
                 const EntityNetId netId = registry.Create(EntityType::PlayerPed, kFreemodeModel,
                                                           session->position, 0.f, session->clientId,
                                                           AuthorityMode::PlayerOwned, tick);
+                // Если этот клиент уже был в мире (переподключение) — убираем
+                // старую сущность, иначе у других остаётся дубль-«призрак»
+                {
+                    const auto previous = playerEntities.find(session->clientId);
+
+                    if (previous != playerEntities.end() && previous->second != netId.id) {
+                        const uint64_t staleId = previous->second;
+
+                        for (ClientSession* other : connections.All()) {
+                            if (other->knownEntities.count(staleId) == 0) continue;
+
+                            std::vector<uint8_t> destroyBuffer;
+                            ByteWriter destroyWriter(destroyBuffer);
+                            destroyWriter.U16(kEntityDestroy);
+                            destroyWriter.U64(staleId);
+
+                            server.Send(other->connection, destroyBuffer.data(),
+                                        destroyBuffer.size(), true);
+                            other->knownEntities.erase(staleId);
+                        }
+
+                        registry.Destroy(staleId);
+                        Log("убрана старая сущность %llu клиента %s",
+                            static_cast<unsigned long long>(staleId),
+                            session->displayName.c_str());
+                    }
+                }
+
                 playerEntities[session->clientId] = netId.id;
 
                 interest.SetPosition(session->clientId, session->position, session->dimension);
