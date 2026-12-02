@@ -812,7 +812,7 @@ int main(int /*argc*/, char** /*argv*/) {
                 const float allowed = kMaxPedSpeed * dt + kMoveTolerance;
                 Vec3 validated = state.position;
 
-                if (moved > allowed && moved > 0.001f) {
+                if (moved > allowed && moved > 0.001f && !spawnGrace) {
                     ++rejectedAuthority;
                     rejectedSpeed++;
 
