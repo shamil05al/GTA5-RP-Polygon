@@ -20,7 +20,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.6.4";
+        private const string LauncherVersion = "0.6.5";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -41,6 +41,28 @@ namespace PolygonLauncher
             "System.Buffers.dll", "System.Memory.dll", "System.Collections.Immutable.dll",
             "System.Numerics.Vectors.dll", "System.Runtime.CompilerServices.Unsafe.dll",
         };
+        /// <summary>Что нового в игре (клиент + сервер).</summary>
+        private static readonly string[] GameChanges =
+        {
+            "0.6.4 — одежда, ники и скорость игроков идут через state bags (§3.2 ТЗ)",
+            "0.6.4 — чужой пед идёт задачей: видна анимация ходьбы и бега",
+            "0.6.3 — единое время суток и общая точка спавна на парковке у Легиона",
+            "0.6.2 — ESC больше не ставит игру на паузу",
+            "0.6.1 — клиент сам загружает ScriptHookV, SHVDN не нужен",
+            "0.6.0 — HUD: онлайн на сервере и внутриигровое время",
+        };
+
+        /// <summary>Что нового в лаунчере.</summary>
+        private static readonly string[] LauncherChanges =
+        {
+            "0.6.5 — отдельные списки изменений для игры и для лаунчера",
+            "0.6.4 — находит зависший GTA5 без окна и запускает заново",
+            "0.6.3 — не запускает второй экземпляр, а поднимает окно игры",
+            "0.6.2 — пишет в launcher.log все шаги запуска и обновления",
+            "0.6.1 — прогресс обновления внутри лаунчера и кнопка «Перезапустить»",
+            "0.6.0 — сам находит папку игры, если сохранённый путь чужой",
+        };
+
         private static readonly string[] ClientFiles =
         {
             "polygon_client.asi",
@@ -334,7 +356,7 @@ namespace PolygonLauncher
 
         private void BuildUpdates()
         {
-            var card = new CardPanel { Location = new Point(28, 24), Size = new Size(704, 360) };
+            var card = new CardPanel { Location = new Point(28, 24), Size = new Size(704, 590) };
             _pageUpdates.Controls.Add(card);
 
             card.Controls.Add(new Label
@@ -388,6 +410,43 @@ namespace PolygonLauncher
             _restartButton.Visible = false;
             _restartButton.Click += (_, _) => RestartForUpdate();
             card.Controls.Add(_restartButton);
+
+            // два отдельных списка: игра и лаунчер
+            card.Controls.Add(new Label
+            {
+                Text = "ЧТО НОВОГО В ИГРЕ",
+                ForeColor = Dim,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(24, 400),
+            });
+
+            card.Controls.Add(new Label
+            {
+                Text = string.Join("\r\n", GameChanges),
+                ForeColor = Color.FromArgb(226, 232, 240),
+                AutoSize = false,
+                Size = new Size(330, 150),
+                Location = new Point(24, 424),
+            });
+
+            card.Controls.Add(new Label
+            {
+                Text = "ЧТО НОВОГО В ЛАУНЧЕРЕ",
+                ForeColor = Dim,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(370, 400),
+            });
+
+            card.Controls.Add(new Label
+            {
+                Text = string.Join("\r\n", LauncherChanges),
+                ForeColor = Color.FromArgb(226, 232, 240),
+                AutoSize = false,
+                Size = new Size(330, 150),
+                Location = new Point(370, 424),
+            });
         }
 
         private void BuildSettings()
