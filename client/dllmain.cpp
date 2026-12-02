@@ -159,8 +159,11 @@ void SuppressStoryMode() {
 }
 
 void KeepWorldSuppressed() {
-    // ESC открывает меню, но мир продолжает жить: в одиночной игре пауза
-    // останавливает и время, и синхронизацию
+    // Пауза в сюжетном режиме останавливает и время, и синхронизацию.
+    // Важно: когда игра на паузе, скрипт тоже не тикает, поэтому одного
+    // SET_GAME_PAUSED(false) мало — не даём меню паузы открыться вообще.
+    PAD::DISABLE_CONTROL_ACTION(0, 199, true);   // INPUT_FRONTEND_PAUSE_ALTERNATE
+    PAD::DISABLE_CONTROL_ACTION(0, 200, true);   // INPUT_FRONTEND_PAUSE
     MISC::SET_GAME_PAUSED(false);
 
     VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
