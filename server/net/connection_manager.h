@@ -41,6 +41,8 @@ struct ClientSession {
 
     /// Состояние движения для §3.2 (MOVE_SPEED, IS_AIMING, IS_RAGDOLL).
     uint16_t moveSpeed = 0;       ///< скорость * 100
+    int lastSentMotion = -1;      ///< что уже разослали
+    int lastSentMoveSpeed = -1;
     uint8_t inputFlags = 0;        ///< W/A/S/D/Shift/Space/прицел/выстрел
     double lastMoveSeconds = 0.0;
     double spawnSeconds = 0.0;   ///< когда игрок вошёл (льгота на телепорт спавна)  ///< для расчёта допустимого шага

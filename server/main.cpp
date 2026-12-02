@@ -359,7 +359,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.20", "0.9.20");
+    http.SetVersions("0.9.21", "0.9.21");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -830,6 +830,29 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 session->moveSpeed = moveSpeed;
                 session->motionFlags = motionFlags;
+
+                // §3.2: состояние движения рассылаем СРАЗУ при изменении.
+                // Раньше уходило раз в секунду — наблюдатель секунду видел
+                // педа пешком, тот врезался в машину и «вылетал» из неё.
+                {
+                    const auto playerEntity = playerEntities.find(session->clientId);
+
+                    if (playerEntity != playerEntities.end()) {
+                        if (static_cast<int>(motionFlags) != session->lastSentMotion) {
+                            session->lastSentMotion = static_cast<int>(motionFlags);
+                            BroadcastStateBagDelta(server, connections, playerEntity->second,
+                                                   StateKey::AnimationState,
+                                                   StateValue{static_cast<int32_t>(motionFlags)}, tick);
+                        }
+
+                        if (static_cast<int>(moveSpeed) != session->lastSentMoveSpeed) {
+                            session->lastSentMoveSpeed = static_cast<int>(moveSpeed);
+                            BroadcastStateBagDelta(server, connections, playerEntity->second,
+                                                   StateKey::MoveSpeed,
+                                                   StateValue{static_cast<float>(moveSpeed) / 100.f}, tick);
+                        }
+                    }
+                }
                 session->inputFlags = inputFlags;
 
                 if (clientVehicleId != session->vehicleEntityId) {
