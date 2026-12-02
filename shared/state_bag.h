@@ -13,7 +13,7 @@
 
 namespace gmp {
 
-using StateBytes = std::array<uint8_t, 32>;
+using StateBytes = std::array<uint8_t, 64>;   // 12 компонентов по 4 байта + запас
 
 using StateValue = std::variant<int32_t, float, bool, Vec3, Quat, StateBytes>;
 

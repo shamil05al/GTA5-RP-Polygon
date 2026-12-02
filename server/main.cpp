@@ -154,6 +154,7 @@ StateValue PackClothes(const std::vector<uint8_t>& appearance) {
         bytes[offset++] = appearance[i * 4 + 0];   // component
         bytes[offset++] = appearance[i * 4 + 1];   // drawable
         bytes[offset++] = appearance[i * 4 + 2];   // texture
+        bytes[offset++] = appearance[i * 4 + 3];   // palette
     }
 
     return StateValue{bytes};
@@ -373,7 +374,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.46", "0.9.46");
+    http.SetVersions("0.9.47", "0.9.47");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -592,7 +593,7 @@ int main(int /*argc*/, char** /*argv*/) {
 
                     // §3.2 NameTag: имя персонажа сразу всем, не ждём RPC
                     {
-                        std::array<uint8_t, 32> nameBytes{};
+                        StateBytes nameBytes{};
                         const size_t nameLength =
                             std::min(session->displayName.size(), nameBytes.size());
                         std::copy_n(session->displayName.begin(), nameLength, nameBytes.begin());
@@ -608,7 +609,7 @@ int main(int /*argc*/, char** /*argv*/) {
                         const auto clothesIt = g_dbClothes.find(session->clientId);
 
                         if (clothesIt != g_dbClothes.end() && !clothesIt->second.empty()) {
-                            std::array<uint8_t, 32> clothesBytes{};
+                            StateBytes clothesBytes{};
                             const size_t clothesLength =
                                 std::min(clothesIt->second.size(), clothesBytes.size());
                             std::copy_n(clothesIt->second.begin(), clothesLength,
