@@ -357,7 +357,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.8", "0.9.8");
+    http.SetVersions("0.9.9", "0.9.9");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -591,6 +591,8 @@ int main(int /*argc*/, char** /*argv*/) {
                     }
                 }
 
+                session->spawnSeconds = uptimeSeconds;
+
                 Log("игрок %s вошёл (clientId %u, сущность %llu)", session->displayName.c_str(),
                     session->clientId, static_cast<unsigned long long>(netId.id));
                 continue;
@@ -777,8 +779,12 @@ int main(int /*argc*/, char** /*argv*/) {
                                               moveDelta.y * moveDelta.y +
                                               moveDelta.z * moveDelta.z);
 
-                // VAL-4: телепорт — жёстко отбиваем
-                if (moved > kTeleportDistance) {
+                // VAL-4: телепорт — жёстко отбиваем.
+                // Исключение: первые 10 секунд после входа — это спавн клиента
+                // (spawn_queue ставит игрока на точку), а не читерский прыжок.
+                const bool spawnGrace = (uptimeSeconds - session->spawnSeconds) < 10.0;
+
+                if (moved > kTeleportDistance && !spawnGrace) {
                     ++rejectedAuthority;
                     rejectedTeleports++;
 
