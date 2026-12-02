@@ -144,6 +144,27 @@ void BroadcastStateBagDelta(GnsServer& server, ConnectionManager& connections, u
     }
 }
 
+
+/// Пресет внешности (проверенные ID для mp_m_freemode_01).
+/// Используется, если клиент ещё не прислал свою одежду.
+const std::vector<uint8_t>& DefaultAppearance() {
+    static const std::vector<uint8_t> preset = {
+        0, 0, 0, 0,       // 0  голова
+        1, 1, 0, 0,       // 1  борода
+        2, 2, 0, 0,       // 2  волосы
+        3, 15, 0, 0,      // 3  торс (футболка)
+        4, 21, 0, 0,      // 4  штаны (джинсы)
+        5, 255, 0, 0,     // 5  парашют (нет)
+        6, 34, 0, 0,      // 6  обувь
+        7, 255, 0, 0,     // 7  аксессуар (нет)
+        8, 15, 0, 0,      // 8  нижняя рубашка
+        9, 255, 0, 0,     // 9  бронежилет (нет)
+        10, 255, 0, 0,    // 10 наклейки (нет)
+        11, 15, 0, 0,     // 11 верхняя одежда
+    };
+    return preset;
+}
+
 /// CLOTHES_HASH: 10 компонентов по 3 байта = 30 байт (укладываемся в StateBytes).
 StateValue PackClothes(const std::vector<uint8_t>& appearance) {
     StateBytes bytes{};
@@ -374,7 +395,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.53", "0.9.53");
+    http.SetVersions("0.9.54", "0.9.54");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -1251,9 +1272,15 @@ int main(int /*argc*/, char** /*argv*/) {
 
             // §3.2 CLOTHES_HASH: внешность повторяем раз в секунду, чтобы её
             // получали и те, кто подключился позже (иначе все видят дефолт)
-            if (!session->appearance.empty()) {
+            // Если клиент ещё не прислал одежду — шлём проверенный пресет,
+            // чтобы наблюдатель не видел дефолтного лысого педа
+            {
+                const std::vector<uint8_t>& appearance = session->appearance.empty()
+                    ? DefaultAppearance()
+                    : session->appearance;
+
                 BroadcastStateBagDelta(server, connections, entityIt->second, StateKey::ClothesHash,
-                                       PackClothes(session->appearance), tick);
+                                       PackClothes(appearance), tick);
             }
         }
         // раз в 10 секунд сохраняем персонажей (ТЗ §3.5)
