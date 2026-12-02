@@ -1,4 +1,4 @@
-﻿{
+{
   "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
   "name": "gta5-custom-mp",
   "version-string": "0.1.0",
@@ -6,6 +6,7 @@
   "builtin-baseline": "fc552522c802fb725096eae0db11a108133b08e7",
   "dependencies": [
     "catch2",
-    "nlohmann-json"
+    "nlohmann-json",
+    "gamenetworkingsockets"
   ]
 }

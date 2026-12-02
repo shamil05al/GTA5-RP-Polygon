@@ -30,6 +30,7 @@ add_library(server_core STATIC
     server/world/ownership_manager.cpp
     server/world/interest_manager.cpp
     server/sync/snapshot_builder.cpp
+    server/net/connection_manager.cpp
 )
 target_link_libraries(server_core PUBLIC shared)
 target_include_directories(server_core PUBLIC
@@ -69,6 +70,7 @@ if (BUILD_TESTS)
             tests/test_entity_registry.cpp
             tests/test_interest.cpp
             tests/test_ownership.cpp
+            tests/test_connection_manager.cpp
         )
 
         target_link_libraries(tests PRIVATE shared server_core Catch2::Catch2WithMain)
@@ -91,9 +93,12 @@ if (BUILD_SERVER)
         add_executable(game_server
             server/main.cpp
             server/net/gns_server.cpp
-            server/net/connection_manager.cpp
         )
         target_link_libraries(game_server PRIVATE server_core GameNetworkingSockets::GameNetworkingSockets)
+
+        # головной тест-клиент: проверка синхронизации без GTA
+        add_executable(bot tools/bot/main.cpp)
+        target_link_libraries(bot PRIVATE shared GameNetworkingSockets::GameNetworkingSockets)
     endif()
 endif()
 

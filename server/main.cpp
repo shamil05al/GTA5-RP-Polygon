@@ -1,0 +1,310 @@
+// Точка входа сервера (§1.1).
+//
+// Минимальный, но рабочий цикл для проверки синхронизации:
+//   - приём подключений и рукопожатие по тикету;
+//   - приём состояния клиента (позиция/поворот);
+//   - реестр сущностей;
+//   - interest + ownership;
+//   - снапшоты известных сущностей 20 Гц.
+//
+// Всё второстепенное (античит, экономика, БД, веб) — заглушки по требованию.
+//
+#include <chrono>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#include "codec.h"
+#include "connection_manager.h"
+#include "dev_ticket_validator.h"
+#include "entity_registry.h"
+#include "gns_server.h"
+#include "interest_manager.h"
+#include "ownership_manager.h"
+#include "server_config.h"
+#include "snapshot_builder.h"
+
+using namespace gmp;
+
+namespace {
+
+/// Типы сообщений прикладного уровня (совпадают с PacketType из shared/protocol.h).
+constexpr uint16_t kHandshake = 1;
+constexpr uint16_t kHandshakeResult = 2;
+constexpr uint16_t kSnapshot = 32;
+constexpr uint16_t kClientState = 33;
+
+constexpr uint8_t kAuthOk = 0;
+constexpr uint8_t kAuthBadVersion = 1;
+constexpr uint8_t kAuthBadTicket = 2;
+constexpr uint8_t kAuthServerFull = 3;
+
+/// Минимальное состояние клиента.
+struct ClientStateMessage {
+    uint32_t clientTick = 0;
+    Vec3 position;
+    Quat rotation;
+    Vec3 velocity;
+};
+
+void Log(const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    std::vprintf(format, args);
+    va_end(args);
+    std::printf("\n");
+    std::fflush(stdout);
+}
+
+/// Спавн заглушки: несколько машин и педов рядом со стартовой точкой,
+/// чтобы было что синхронизировать до появления менеджера населения.
+void SpawnStubPopulation(EntityRegistry& registry, uint32_t tick) {
+    struct Stub {
+        EntityType type;
+        float x;
+        float y;
+        float z;
+        float heading;
+    };
+
+    const Stub stubs[] = {
+        {EntityType::Vehicle, 200.0f, -800.0f, 30.0f, 90.0f},
+        {EntityType::Vehicle, 215.0f, -805.0f, 30.0f, 180.0f},
+        {EntityType::Vehicle, 230.0f, -795.0f, 30.0f, 45.0f},
+        {EntityType::Ped, 205.0f, -810.0f, 30.0f, 0.0f},
+        {EntityType::Ped, 210.0f, -815.0f, 30.0f, 120.0f},
+        {EntityType::Ped, 220.0f, -812.0f, 30.0f, 240.0f},
+    };
+
+    for (const Stub& stub : stubs) {
+        registry.Create(stub.type, 0, Vec3(stub.x, stub.y, stub.z), stub.heading,
+                        /*ownerClientId*/ 0, AuthorityMode::StaticFrozen, tick);
+    }
+
+    Log("Создано %zu заглушек мира", sizeof(stubs) / sizeof(stubs[0]));
+}
+
+}  // namespace
+
+int main(int /*argc*/, char** /*argv*/) {
+    const ServerConfig config = ServerConfig::Load("config/server_config.json");
+
+    Log("Polygon RP server");
+    Log("порт: %u, тик: %u Гц, снапшоты: %u Гц", config.network.port, config.sync.tickHz,
+        config.sync.snapshotHz);
+
+    auto validator = std::make_shared<DevTicketValidator>();
+    ConnectionManager connections(validator, config.network.maxClients);
+
+    EntityRegistry registry;
+    OwnershipManager ownership(config.ownership);
+    InterestManager interest(InterestConfig{config.interest.enterRadius, config.interest.exitRadius,
+                                            config.interest.maxKnownPerClient});
+    SnapshotBuilder builder;
+
+    uint32_t tick = 1;
+    SpawnStubPopulation(registry, tick);
+
+    GnsServer server;
+    std::string error;
+
+    NetCallbacks callbacks;
+    callbacks.onConnected = [&](uint64_t connection) {
+        if (connections.AddConnection(connection) == nullptr) {
+            server.Close(connection, "сервер заполнен");
+            return;
+        }
+
+        Log("подключение %llu", static_cast<unsigned long long>(connection));
+    };
+
+    callbacks.onDisconnected = [&](uint64_t connection, int reason) {
+        ClientSession* session = connections.Find(connection);
+        if (session != nullptr) {
+            interest.Remove(session->clientId);
+            Log("отключение %llu (%s), причина %d", static_cast<unsigned long long>(connection),
+                session->displayName.c_str(), reason);
+        }
+
+        connections.Remove(connection);
+    };
+
+    if (!server.Start(config.network.port, callbacks, error)) {
+        Log("не удалось поднять сервер: %s", error.c_str());
+        return 1;
+    }
+
+    Log("сервер слушает порт %u", server.Port());
+
+    const double tickSeconds = 1.0 / static_cast<double>(config.sync.tickHz);
+    const double snapshotSeconds = 1.0 / static_cast<double>(config.sync.snapshotHz);
+    const double interestSeconds = 1.0 / static_cast<double>(config.sync.interestHz);
+
+    double snapshotAccumulator = 0.0;
+    double interestAccumulator = 0.0;
+
+    std::vector<IncomingPacket> packets;
+    std::unordered_map<uint32_t, uint64_t> playerEntities;
+
+    auto previous = std::chrono::steady_clock::now();
+
+    for (;;) {
+        packets.clear();
+        server.Poll(packets);
+
+        for (const IncomingPacket& packet : packets) {
+            if (packet.data.size() < 3) continue;
+
+            ByteReader reader(packet.data.data(), packet.data.size());
+            const uint16_t messageType = reader.U16();
+
+            if (messageType == kHandshake) {
+                // payload: длина тикета + тикет, длина имени + имя
+                const uint16_t ticketLength = reader.U16();
+                std::string ticket;
+                for (uint16_t i = 0; i < ticketLength && !reader.Failed(); ++i) {
+                    ticket.push_back(static_cast<char>(reader.U8()));
+                }
+
+                const uint16_t nameLength = reader.U16();
+                std::string name;
+                for (uint16_t i = 0; i < nameLength && !reader.Failed(); ++i) {
+                    name.push_back(static_cast<char>(reader.U8()));
+                }
+
+                const AuthOutcome outcome = connections.Authenticate(packet.connection, ticket);
+
+                std::vector<uint8_t> response;
+                ByteWriter writer(response);
+                writer.U16(kHandshakeResult);
+                writer.U8(outcome.ok ? kAuthOk : kAuthBadTicket);
+
+                server.Send(packet.connection, response.data(), response.size(), true);
+
+                if (!outcome.ok) {
+                    Log("отказ в подключении: %s", outcome.reason.c_str());
+                    continue;
+                }
+
+                ClientSession* session = connections.Find(packet.connection);
+                if (session == nullptr) continue;
+
+                session->displayName = name.empty() ? outcome.reason : name;
+                session->state = SessionState::Spawned;
+
+                // игрок как сущность ядра
+                const EntityNetId netId = registry.Create(EntityType::PlayerPed, 0, session->position,
+                                                          0.f, session->clientId,
+                                                          AuthorityMode::PlayerOwned, tick);
+                playerEntities[session->clientId] = netId.id;
+
+                interest.SetPosition(session->clientId, session->position, session->dimension);
+
+                Log("игрок %s вошёл (clientId %u, сущность %llu)", session->displayName.c_str(),
+                    session->clientId, static_cast<unsigned long long>(netId.id));
+                continue;
+            }
+
+            if (messageType == kClientState) {
+                ClientSession* session = connections.Find(packet.connection);
+                if (session == nullptr || session->state != SessionState::Spawned) continue;
+
+                ClientStateMessage state;
+                state.clientTick = reader.U32();
+
+                // Читаем ПОСЛЕДОВАТЕЛЬНО: порядок вычисления аргументов в C++
+                // не определён, и MSVC читает справа налево — координаты путались.
+                const int32_t rawX = reader.I32();
+                const int32_t rawY = reader.I32();
+                const int32_t rawZ = reader.I32();
+
+                const int16_t rawRotX = reader.I16();
+                const int16_t rawRotY = reader.I16();
+                const int16_t rawRotZ = reader.I16();
+
+                state.position = Vec3(static_cast<float>(rawX) / 2000.f,
+                                      static_cast<float>(rawY) / 2000.f,
+                                      static_cast<float>(rawZ) / 2000.f);
+
+                state.rotation = Quat(static_cast<float>(rawRotX) / 100.f,
+                                      static_cast<float>(rawRotY) / 100.f,
+                                      static_cast<float>(rawRotZ) / 100.f, 1.f);
+
+                if (reader.Failed()) continue;
+
+                connections.UpdatePosition(packet.connection, state.position, state.velocity, 0.f, tick);
+
+                const auto entityIt = playerEntities.find(session->clientId);
+                if (entityIt != playerEntities.end()) {
+                    registry.ApplyState(entityIt->second, registry.GenerationOf(entityIt->second),
+                                        state.position, state.rotation, state.velocity, tick);
+                }
+
+                continue;
+            }
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        const double deltaSeconds = std::chrono::duration<double>(now - previous).count();
+        previous = now;
+
+        snapshotAccumulator += deltaSeconds;
+        interestAccumulator += deltaSeconds;
+
+        // видимость пересчитываем реже, чем тик
+        if (interestAccumulator >= interestSeconds) {
+            interestAccumulator = 0.0;
+
+            for (ClientSession* session : connections.All()) {
+                if (session->state != SessionState::Spawned) continue;
+                interest.SetPosition(session->clientId, session->position, session->dimension);
+            }
+
+            interest.Update(registry.Map());
+        }
+
+        // снапшоты
+        if (snapshotAccumulator >= snapshotSeconds) {
+            snapshotAccumulator = 0.0;
+
+            Snapshot snapshot;
+            for (ClientSession* session : connections.All()) {
+                if (session->state != SessionState::Spawned) continue;
+
+                snapshot.entities.clear();
+
+                // известные сущности клиента собираем из interest
+                std::unordered_set<uint64_t> known;
+                for (const auto& entityPair : registry.Map()) {
+                    if (interest.Knows(session->clientId, entityPair.first)) {
+                        known.insert(entityPair.first);
+                    }
+                }
+
+                builder.Build(registry, known, session->position, tick, snapshot);
+
+                std::vector<uint8_t> buffer;
+                ByteWriter writer(buffer);
+                writer.U16(kSnapshot);
+                EncodeSnapshot(snapshot, buffer);
+
+                server.Send(session->connection, buffer.data(), buffer.size(), false);
+            }
+        }
+
+        ++tick;
+
+        const auto frameEnd = std::chrono::steady_clock::now();
+        const double spent = std::chrono::duration<double>(frameEnd - now).count();
+        const double sleepFor = tickSeconds - spent;
+
+        if (sleepFor > 0.0) {
+            std::this_thread::sleep_for(std::chrono::duration<double>(sleepFor));
+        }
+    }
+}
