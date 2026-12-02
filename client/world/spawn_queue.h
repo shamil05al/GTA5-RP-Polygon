@@ -13,16 +13,19 @@ public:
     /// Сохранить точку от сервера и запустить окно применения.
     void SetSpawn(const gmp::Vec3& position, float heading, float nowSeconds);
 
-    /// Вызывать каждый кадр: ставит игрока на точку, пока игра его не «вернёт».
-    void Tick(float nowSeconds) const;
+    /// Вызывать каждый кадр. Ставит игрока на точку только если игра его
+    /// отбросила далеко (загрузка сюжета), но не мешает ходить рядом.
+    void Tick(float nowSeconds);
 
     bool HasSpawn() const { return hasSpawn_; }
+    bool Confirmed() const { return confirmed_; }
 
 private:
     gmp::Vec3 position_{};
     float heading_ = 0.f;
     float applyUntil_ = 0.f;
     bool hasSpawn_ = false;
+    bool confirmed_ = false;
 };
 
 }  // namespace polygon

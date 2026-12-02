@@ -1,6 +1,7 @@
 #include "entity_map.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "main.h"
 #include "natives.h"
@@ -34,6 +35,13 @@ bool EntityMap::EnsureSpawned(LocalEntity& entity) {
     } else {
         // pedType 26 и оба флага false — требование SM-1
         entity.handle = PED::CREATE_PED(26, model, x, y, z, last.heading, false, false);
+
+        // Freemode-модель без вариаций выглядит как манекен: даём одежду.
+        // Позже одежда будет приходить с сервера (StateKey::CLOTHES_HASH).
+        if (entity.handle != 0 && PED::IS_PED_A_PLAYER(entity.handle) == FALSE) {
+            PED::SET_PED_RANDOM_COMPONENT_VARIATION(entity.handle, 0);
+            PED::SET_PED_RANDOM_COMPONENT_VARIATION(entity.handle, 1);
+        }
     }
 
     STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(model);
@@ -119,11 +127,31 @@ void EntityMap::Tick(float nowSeconds) {
         const gmp::InterpolatedState state =
             entity.ring.Sample(currentMs - kInterpDelayMs, kMaxExtrapolationMs);
 
-        // Коррекция скоростью: физика остаётся живой (раздел 6 поведенческой спеки)
-        ENTITY::SET_ENTITY_VELOCITY(entity.handle, 0.f, 0.f, 0.f);
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(entity.handle, state.position.x, state.position.y,
-                                            state.position.z, false, false, false);
-        ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
+        if (entity.type == static_cast<int>(gmp::EntityType::Vehicle)) {
+            ENTITY::SET_ENTITY_VELOCITY(entity.handle, 0.f, 0.f, 0.f);
+            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(entity.handle, state.position.x, state.position.y,
+                                                state.position.z, false, false, false);
+            ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
+        } else {
+            // Пед идёт задачей — тогда видна анимация ходьбы/бега,
+            // а не скольжение без движения ног (ТЗ §2.9 behavior_ped).
+            const Vector3 current = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
+            const float dx = state.position.x - current.x;
+            const float dy = state.position.y - current.y;
+            const float dz = state.position.z - current.z;
+            const float distanceSquared = dx * dx + dy * dy + dz * dz;
+
+            if (distanceSquared > 2500.f) {          // дальше 50 м — это телепорт/респавн
+                ENTITY::SET_ENTITY_COORDS(entity.handle, state.position.x, state.position.y,
+                                          state.position.z, false, false, false, true);
+            } else if (distanceSquared > 0.25f) {    // идёт
+                const float speed = std::sqrt(distanceSquared) > 3.f ? 3.0f : 1.4f;  // бег/шаг
+                TASK::TASK_GO_STRAIGHT_TO_COORD(entity.handle, state.position.x, state.position.y,
+                                               state.position.z, speed, 800, state.heading, 0.2f);
+            } else {
+                TASK::TASK_ACHIEVE_HEADING(entity.handle, state.heading, 300);
+            }
+        }
 
         ++it;
     }
