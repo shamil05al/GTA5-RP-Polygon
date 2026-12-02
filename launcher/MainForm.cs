@@ -18,7 +18,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.3.1";
+        private const string LauncherVersion = "0.3.2";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -354,10 +354,10 @@ namespace PolygonLauncher
             _updateButton.Click += async (_, _) => await UpdateLauncherAsync();
             card.Controls.Add(_updateButton);
 
-            var install = new RoundButton { Text = "Переустановить клиент" };
-            install.SetBounds(438, 148, 210, 40);
-            install.Click += (_, _) => InstallClient();
-            card.Controls.Add(install);
+            var updateClient = new RoundButton { Text = "Обновить клиент" };
+            updateClient.SetBounds(438, 148, 210, 40);
+            updateClient.Click += (_, _) => UpdateClient();
+            card.Controls.Add(updateClient);
 
             var paths = new Label
             {
@@ -598,6 +598,29 @@ namespace PolygonLauncher
 
             _clientStatus.Text = $"●  клиент нужно обновить\r\n   нет {missing}, устарело {stale}";
             _clientStatus.ForeColor = Warn;
+        }
+
+        /// <summary>
+        /// Обновляет клиент по необходимости: если файлы на месте и совпадают
+        /// с эталоном — ничего не трогает.
+        /// </summary>
+        private void UpdateClient()
+        {
+            if (!File.Exists(Path.Combine(GameDir, "GTA5.exe")))
+            {
+                _log.Text = "Сначала выбери папку с игрой в настройках.";
+                return;
+            }
+
+            if (ClientMatches(out var missing, out var stale))
+            {
+                _log.Text = $"Клиент уже актуален (версия {LauncherVersion}), обновлять нечего.";
+                return;
+            }
+
+            _log.Text = $"Обновляю клиент: нет {missing}, устарело {stale}…";
+            InstallClient();
+            _log.Text = $"Клиент обновлён до версии {LauncherVersion}.";
         }
 
         private void InstallClient()
