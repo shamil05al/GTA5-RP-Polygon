@@ -24,6 +24,8 @@
 #include "dev_ticket_validator.h"
 #include "entity_registry.h"
 #include "gns_server.h"
+#include "http_service.h"
+#include "http_service.h"
 #include "interest_manager.h"
 #include "ownership_manager.h"
 #include "server_config.h"
@@ -115,6 +117,7 @@ int main(int /*argc*/, char** /*argv*/) {
     uint32_t tick = 1;
     SpawnStubPopulation(registry, tick);
 
+    HttpService http;
     GnsServer server;
     std::string error;
 
@@ -145,6 +148,16 @@ int main(int /*argc*/, char** /*argv*/) {
     }
 
     Log("сервер слушает порт %u", server.Port());
+
+    // HTTP для лаунчера: версии и раздача файлов обновления
+    http.SetVersions("0.2.0", "0.2.0");
+    if (http.Start(4567, "public")) Log("HTTP для лаунчера: порт 4567");
+    else Log("HTTP не удалось поднять (порт 4567 занят?)");
+
+    // HTTP для лаунчера: версии и раздача файлов обновления
+    http.SetVersions("0.2.0", "0.2.0");
+    if (http.Start(4567, "public")) Log("HTTP для лаунчера: порт 4567");
+    else Log("HTTP не удалось поднять (порт 4567 занят?)");
 
     const double tickSeconds = 1.0 / static_cast<double>(config.sync.tickHz);
     const double snapshotSeconds = 1.0 / static_cast<double>(config.sync.snapshotHz);

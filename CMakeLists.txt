@@ -93,6 +93,7 @@ if (BUILD_SERVER)
         add_executable(game_server
             server/main.cpp
             server/net/gns_server.cpp
+            server/net/http_service.cpp
         )
         target_link_libraries(game_server PRIVATE server_core GameNetworkingSockets::GameNetworkingSockets)
 
