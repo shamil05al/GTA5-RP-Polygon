@@ -459,6 +459,15 @@ bool EntityMap::ApplyAppearance(LocalEntity& entity) {
     const auto it = appearances_.find(entity.netId.id);
     if (it == appearances_.end() || it->second.size() < 4) return false;
 
+    // Ждём загрузки модели педа: пока она не загружена, GTA игнорирует
+    // SET_PED_COMPONENT_VARIATION и оставляет дефолтную одежду.
+    const Hash model = ENTITY::GET_ENTITY_MODEL(entity.handle);
+
+    if (model != 0 && STREAMING::HAS_MODEL_LOADED(model) == FALSE) {
+        STREAMING::REQUEST_MODEL(model);
+        return false;   // повторим на следующем тике
+    }
+
     const std::vector<uint8_t>& data = it->second;
     const size_t count = data.size() / 4;
 

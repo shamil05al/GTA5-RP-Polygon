@@ -374,7 +374,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.51", "0.9.51");
+    http.SetVersions("0.9.53", "0.9.53");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -492,24 +492,6 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 ClientSession* session = connections.Find(packet.connection);
                 if (session == nullptr) continue;
-
-                // Версия клиента (если старый клиент — поля нет)
-                std::string clientVersion;
-                {
-                    // Старый клиент не шлёт версию: читаем осторожно,
-                    // ограничиваем длину, чтобы не уйти за пределы пакета
-                    const uint16_t versionLength = reader.U16();
-
-                    if (!reader.Failed() && versionLength > 0 && versionLength <= 16) {
-                        for (uint16_t i = 0; i < versionLength; ++i) {
-                            const uint8_t byte = reader.U8();
-                            if (reader.Failed()) break;
-                            clientVersion.push_back(static_cast<char>(byte));
-                        }
-                    }
-
-                    if (clientVersion.empty()) clientVersion = "неизвестно";
-                }
 
                 session->displayName = name.empty() ? outcome.reason : name;
                 session->state = SessionState::Spawned;
@@ -704,7 +686,7 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 session->spawnSeconds = uptimeSeconds;
 
-                Log("игрок %s вошёл (клиент %s, clientId %u, сущность %llu)", session->displayName.c_str(),
+                Log("игрок %s вошёл (clientId %u, сущность %llu)", session->displayName.c_str(),
                     session->clientId, static_cast<unsigned long long>(netId.id));
 
                 continue;
