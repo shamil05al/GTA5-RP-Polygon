@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <unordered_map>
 #include <fstream>
 #include <string>
@@ -38,8 +39,9 @@ constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
 constexpr uint16_t kServerInfo = 37;
-constexpr uint16_t kPlayerNames = 38;
-constexpr uint16_t kAppearance = 39;
+constexpr uint16_t kStateBag = 40;
+constexpr uint16_t kRpc = 9;
+constexpr uint16_t kRpcSetAppearance = 1;
 
 constexpr double kStateInterval = 0.05;   // 20 Гц
 
@@ -67,6 +69,10 @@ std::unordered_map<uint64_t, std::string> g_playerNames;
 /// CLOTHES_HASH по ТЗ §3.2: 4 байта на компонент (id, drawable, texture, palette).
 std::unordered_map<uint64_t, std::vector<uint8_t>> g_appearances;
 bool g_appearanceSent = false;
+
+/// MOVE_SPEED и ANIMATION_STATE из state bags (§3.2)
+std::unordered_map<uint64_t, float> g_entitySpeeds;
+std::unordered_map<uint64_t, uint8_t> g_entityMotion;
 int g_onlinePlayers = -1;
 int g_worldHour = -1;
 int g_worldMinute = 0;
@@ -197,7 +203,8 @@ void SendMyAppearance() {
     std::vector<uint8_t> buffer;
     gmp::ByteWriter writer(buffer);
 
-    writer.U16(kAppearance);
+    writer.U16(kRpc);
+    writer.U16(kRpcSetAppearance);
     writer.U8(static_cast<uint8_t>(kComponents));
 
     int written = 0;
@@ -266,45 +273,55 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
     gmp::ByteReader reader(payload.data(), payload.size());
     const uint16_t type = reader.U16();
 
-    if (type == kAppearance) {
-        const uint64_t entityId = reader.U64();
-        const uint8_t count = reader.U8();
-
-        std::vector<uint8_t> appearance;
-        appearance.reserve(static_cast<size_t>(count) * 4);
-
-        for (uint8_t i = 0; i < count && !reader.Failed(); ++i) {
-            for (int field = 0; field < 4; ++field) {
-                appearance.push_back(reader.U8());
-            }
-        }
-
-        if (!reader.Failed()) {
-            g_appearances[entityId] = appearance;
-            g_entities.SetAppearance(entityId, appearance);
-        }
-
-        return;
-    }
-
-    if (type == kPlayerNames) {
+    if (type == kStateBag) {
         const uint16_t count = reader.U16();
-        g_playerNames.clear();
 
         for (uint16_t i = 0; i < count && !reader.Failed(); ++i) {
             const uint64_t entityId = reader.U64();
-            const uint8_t length = reader.U8();
+            const uint16_t key = reader.U16();
+            const uint8_t valueType = reader.U8();
 
-            std::string name;
-            name.reserve(length);
-            for (uint8_t c = 0; c < length && !reader.Failed(); ++c) {
-                name.push_back(static_cast<char>(reader.U8()));
+            if (valueType == 6) {   // строка (NAME_TAG)
+                const uint8_t length = reader.U8();
+                std::string text;
+                text.reserve(length);
+                for (uint8_t c = 0; c < length && !reader.Failed(); ++c) {
+                    text.push_back(static_cast<char>(reader.U8()));
+                }
+
+                if (!reader.Failed()) g_playerNames[entityId] = text;
+                continue;
             }
 
-            g_playerNames[entityId] = name;
+            const gmp::StateValue value = DecodeStateValue(reader);
+            if (reader.Failed()) break;
+
+            switch (static_cast<gmp::StateKey>(key)) {
+                case gmp::StateKey::ClothesHash: {
+                    // std::get бросает при несовпадении типа — проверяем явно
+                    const gmp::StateBytes* bytes = std::get_if<gmp::StateBytes>(&value);
+                    if (bytes == nullptr) break;
+
+                    std::vector<uint8_t> appearance(bytes->begin(), bytes->end());
+                    g_appearances[entityId] = appearance;
+                    g_entities.SetAppearance(entityId, appearance);
+                    break;
+                }
+                case gmp::StateKey::MoveSpeed:
+                    if (const float* speed = std::get_if<float>(&value)) {
+                        g_entitySpeeds[entityId] = *speed;
+                    }
+                    break;
+                case gmp::StateKey::AnimationState:
+                    if (const int32_t* flags = std::get_if<int32_t>(&value)) {
+                        g_entityMotion[entityId] = static_cast<uint8_t>(*flags);
+                    }
+                    break;
+                default:
+                    break;
+            }
         }
 
-        Log("[клиент] имена игроков: %zu", g_playerNames.size());
         return;
     }
 
@@ -434,7 +451,16 @@ static void scriptMain() {
         std::vector<polygon::Packet> packets;
         g_client.Poll(packets);
 
-        for (const polygon::Packet& packet : packets) HandlePacket(packet.data);
+        for (const polygon::Packet& packet : packets) {
+            // любое исключение в разборе не должно убивать скрипт
+            try {
+                HandlePacket(packet.data);
+            } catch (const std::exception& error) {
+                Log("[клиент] исключение в пакете: %s", error.what());
+            } catch (...) {
+                Log("[клиент] неизвестное исключение в пакете");
+            }
+        }
 
         if (!g_client.IsConnected()) {
             handshakeSent = false;

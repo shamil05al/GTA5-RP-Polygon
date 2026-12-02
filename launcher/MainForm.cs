@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.Reflection;
 using System.Drawing;
@@ -19,7 +20,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.5.0";
+        private const string LauncherVersion = "0.6.4";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -880,6 +881,8 @@ namespace PolygonLauncher
             _progress.Visible = false;
             _progress.Value = 0;
 
+            LogLine($"проверка обновлений, установлено {LauncherVersion}");
+
             try
             {
                 var json = await Http.GetStringAsync($"http://{_serverIp}:{_httpPort}/api/version");
@@ -892,6 +895,8 @@ namespace PolygonLauncher
                     SetStatus("Сервер не сообщил версию лаунчера.", Bad);
                     return;
                 }
+
+                LogLine($"сервер сообщил версию {remote}");
 
                 if (CompareVersions(remote, LauncherVersion) <= 0)
                 {
@@ -906,6 +911,7 @@ namespace PolygonLauncher
                 TryDeleteDirectory(temp);
                 Directory.CreateDirectory(temp);
 
+                LogLine($"каталог обновления: {temp}");
                 var zipPath = Path.Combine(temp, "update.zip");
                 await DownloadWithProgressAsync(
                     $"http://{_serverIp}:{_httpPort}/files/PolygonLauncher.zip", zipPath);
@@ -919,6 +925,8 @@ namespace PolygonLauncher
                     _stagedUpdate = staged;
                 });
 
+                LogLine("архив распакован, ждём перезапуска");
+
                 ShowProgress(100, "Готово");
                 SetStatus($"Обновление {remote} готово. Нажми «Перезапустить».", Good);
                 _restartButton.Visible = true;
@@ -926,6 +934,7 @@ namespace PolygonLauncher
             catch (Exception error)
             {
                 _progress.Visible = false;
+                LogLine("ошибка обновления: " + error);
                 SetStatus("Не удалось обновить: " + error.Message, Bad);
             }
         }
@@ -1015,6 +1024,7 @@ namespace PolygonLauncher
             _restartButton.Enabled = false;
             _log.Text = "Перезапускаюсь и заменяю файлы…";
 
+            LogLine("перезапуск для применения обновления");
             RunUpdater(_stagedUpdate);
             Application.Exit();
         }
@@ -1073,14 +1083,99 @@ namespace PolygonLauncher
                 return;
             }
 
+            // Игра уже запущена: второй процесс не стартует
+            var running = Process.GetProcessesByName("GTA5");
+            if (running.Length > 0)
+            {
+                // окно есть — просто показываем его
+                var withWindow = running.FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
+
+                if (withWindow != null)
+                {
+                    LogLine("игра уже запущена — поднимаю окно");
+                    try
+                    {
+                        BringToFront(withWindow);
+                    }
+                    catch (Exception)
+                    {
+                    }
+
+                    SetStatus("GTA уже запущена. Переключился на её окно.", Warn);
+                    return;
+                }
+
+                // процесс есть, а окна нет — чаще всего завис на загрузке
+                LogLine($"GTA5 есть ({running.Length} процесс(ов)), но окна нет — завершаю и запускаю заново");
+                SetStatus("GTA5 висит без окна — завершаю и запускаю заново…", Warn);
+                Application.DoEvents();
+
+                foreach (var process in running)
+                {
+                    try
+                    {
+                        process.Kill();
+                    }
+                    catch (Exception error)
+                    {
+                        LogLine("не удалось завершить: " + error.Message);
+                    }
+                }
+
+                for (var wait = 0; wait < 10 && Process.GetProcessesByName("GTA5").Length > 0; wait++)
+                {
+                    System.Threading.Thread.Sleep(500);
+                }
+
+                LogLine("зависший процесс завершён, запускаю заново");
+            }
+
+            // файлы клиента копируем только когда игра закрыта
             InstallClient();
 
             try
             {
                 LogLine($"запускаю {exe}");
-                Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = GameDir });
-                SetStatus("Игра запущена. Клиент подключится автоматически.", Good);
-                LogLine("игра запущена");
+                var process = Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = GameDir });
+
+                SetStatus("Игра запускается…", Muted);
+
+                if (process != null)
+                {
+                    // если процесс умер за 15 секунд — это не «через раз», это ошибка
+                    var watcher = new System.Windows.Forms.Timer { Interval = 15000 };
+                    watcher.Tick += (_, _) =>
+                    {
+                        watcher.Stop();
+                        watcher.Dispose();
+
+                        try
+                        {
+                            // GTA5.exe умеет перезапускать себя (код 4919 = 0x1337)
+                            // и выходить, оставляя живой игру — проверяем процессы, а не хэндл
+                            var alive = Process.GetProcessesByName("GTA5");
+
+                            if (process.HasExited && alive.Length == 0)
+                            {
+                                LogLine($"игра завершилась, код {process.ExitCode}");
+                                SetStatus($"Игра завершилась (код {process.ExitCode}). " +
+                                          "Проверь, что закрыт предыдущий запуск.", Bad);
+                            }
+                            else
+                            {
+                                LogLine(process.HasExited
+                                    ? $"GTA5 перезапустилась сама (код {process.ExitCode}), идёт {alive.Length} процесс(ов)"
+                                    : "игра работает");
+
+                                SetStatus("Игра запущена. Клиент подключится автоматически.", Good);
+                            }
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    };
+                    watcher.Start();
+                }
             }
             catch (Exception error)
             {
@@ -1088,5 +1183,21 @@ namespace PolygonLauncher
                 SetStatus("Не удалось запустить игру: " + error.Message, Bad);
             }
         }
+
+        /// <summary>Поднять окно уже запущенной игры.</summary>
+        private static void BringToFront(Process process)
+        {
+            var handle = process.MainWindowHandle;
+            if (handle == IntPtr.Zero) return;
+
+            ShowWindow(handle, 9);   // SW_RESTORE
+            SetForegroundWindow(handle);
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     }
 }

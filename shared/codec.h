@@ -6,10 +6,12 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include <variant>
 
 #include "entity_types.h"
 #include "protocol.h"
 #include "quantize.h"
+#include "state_bag.h"
 
 namespace gmp {
 
@@ -152,5 +154,68 @@ size_t EncodeSnapshot(const Snapshot& snapshot, std::vector<uint8_t>& out);
 
 /// Декодирует снапшот. При битых данных возвращает false и пустой результат.
 bool DecodeSnapshot(const uint8_t* data, size_t size, Snapshot& out);
+
+
+// ---------------------------------------------------------------------------
+// StateBagDelta (§3.2): клиент получает состояние только этими дельтами (BAN-3)
+// ---------------------------------------------------------------------------
+enum class StateValueType : uint8_t {
+    Int32 = 0,
+    Float = 1,
+    Bool = 2,
+    Vec3 = 3,
+    Quat = 4,
+    Bytes = 5,
+};
+
+inline void EncodeStateValue(ByteWriter& writer, const StateValue& value) {
+    const auto index = static_cast<uint8_t>(value.index());
+    writer.U8(index);
+
+    switch (index) {
+        case 0: writer.I32(std::get<int32_t>(value)); break;
+        case 1: writer.Float(std::get<float>(value)); break;
+        case 2: writer.U8(std::get<bool>(value) ? 1 : 0); break;
+        case 3: {
+            const Vec3& vector = std::get<Vec3>(value);
+            writer.Float(vector.x);
+            writer.Float(vector.y);
+            writer.Float(vector.z);
+            break;
+        }
+        case 4: {
+            const Quat& rotation = std::get<Quat>(value);
+            writer.Float(rotation.x);
+            writer.Float(rotation.y);
+            writer.Float(rotation.z);
+            writer.Float(rotation.w);
+            break;
+        }
+        case 5: {
+            const StateBytes& bytes = std::get<StateBytes>(value);
+            for (const uint8_t byte : bytes) writer.U8(byte);
+            break;
+        }
+        default: break;
+    }
+}
+
+inline StateValue DecodeStateValue(ByteReader& reader) {
+    const uint8_t index = reader.U8();
+
+    switch (index) {
+        case 0: return StateValue{reader.I32()};
+        case 1: return StateValue{reader.Float()};
+        case 2: return StateValue{reader.U8() != 0};
+        case 3: return StateValue{Vec3(reader.Float(), reader.Float(), reader.Float())};
+        case 4: return StateValue{Quat(reader.Float(), reader.Float(), reader.Float(), reader.Float())};
+        case 5: {
+            StateBytes bytes{};
+            for (uint8_t& byte : bytes) byte = reader.U8();
+            return StateValue{bytes};
+        }
+        default: return StateValue{int32_t{0}};
+    }
+}
 
 }  // namespace gmp

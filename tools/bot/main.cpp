@@ -28,6 +28,9 @@ constexpr uint16_t kHandshake = 1;
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
+constexpr uint16_t kStateBag = 40;
+constexpr uint16_t kRpc = 9;
+constexpr uint16_t kRpcSetAppearance = 1;
 
 void Log(const char* format, ...) {
     va_list args;
@@ -70,6 +73,7 @@ int main(int argc, char** argv) {
     Log("[%s] подключаюсь к %s:4499", name.c_str(), host.c_str());
 
     bool connected = false;
+    bool appearanceSent = false;
     bool authenticated = false;
 
     auto previous = std::chrono::steady_clock::now();
@@ -124,9 +128,71 @@ int main(int argc, char** argv) {
                                   static_cast<size_t>(message->m_cbSize));
                 const uint16_t type = reader.U16();
 
-                if (type == kHandshakeResult) {
+                if (type == kStateBag) {
+                // проверяем разбор state bag: печатаем ключи
+                const uint16_t count = reader.U16();
+                std::printf("[%s] statebag: %u дельт\n", name.c_str(), count);
+
+                for (uint16_t i = 0; i < count && !reader.Failed(); ++i) {
+                    const uint64_t entityId = reader.U64();
+                    const uint16_t key = reader.U16();
+                    const uint8_t valueType = reader.U8();
+
+                    if (valueType == 6) {
+                        const uint8_t length = reader.U8();
+                        std::string text;
+                        for (uint8_t c = 0; c < length && !reader.Failed(); ++c) {
+                            text.push_back(static_cast<char>(reader.U8()));
+                        }
+                        std::printf("[%s]   entity %llu key %u = \"%s\"\n", name.c_str(),
+                                    static_cast<unsigned long long>(entityId), key, text.c_str());
+                        continue;
+                    }
+
+                    // пропускаем значение нужного размера
+                    switch (valueType) {
+                        case 0: reader.I32(); break;
+                        case 1: reader.Float(); break;
+                        case 2: reader.U8(); break;
+                        case 3: reader.Float(); reader.Float(); reader.Float(); break;
+                        case 4: reader.Float(); reader.Float(); reader.Float(); reader.Float(); break;
+                        case 5: for (int b = 0; b < 32; ++b) reader.U8(); break;
+                        default: break;
+                    }
+
+                    std::printf("[%s]   entity %llu key %u тип %u\n", name.c_str(),
+                                static_cast<unsigned long long>(entityId), key, valueType);
+                }
+
+                continue;
+            }
+
+            if (type == kHandshakeResult) {
                     const uint8_t status = reader.U8();
                     authenticated = status == 0;
+
+                    // RPC с одеждой: проверяем путь client → server → StateBag
+                    if (authenticated && !appearanceSent) {
+                        appearanceSent = true;
+
+                        std::vector<uint8_t> rpc;
+                        ByteWriter rpcWriter(rpc);
+                        rpcWriter.U16(kRpc);
+                        rpcWriter.U16(kRpcSetAppearance);
+                        rpcWriter.U8(12);
+
+                        for (uint8_t component = 0; component < 12; ++component) {
+                            rpcWriter.U8(component);
+                            rpcWriter.U8(0);
+                            rpcWriter.U8(0);
+                            rpcWriter.U8(0);
+                        }
+
+                        sockets->SendMessageToConnection(connection, rpc.data(),
+                                                         static_cast<uint32_t>(rpc.size()),
+                                                         k_nSteamNetworkingSend_Reliable, nullptr);
+                        std::printf("[%s] одежда отправлена (RPC)\n", name.c_str());
+                    }
                     Log("[%s] рукопожатие: %s", name.c_str(), authenticated ? "ок" : "отказ");
                 } else if (type == kSnapshot) {
                     Snapshot snapshot;
@@ -180,6 +246,11 @@ int main(int argc, char** argv) {
                 writer.I16(0);
                 writer.I16(0);
                 writer.I16(0);
+                writer.I16(40);    // velocity x (0.40 м/с)
+                writer.I16(0);
+                writer.I16(0);
+                writer.U16(40);    // moveSpeed
+                writer.U8(0);      // motionFlags
 
                 sockets->SendMessageToConnection(connection, state.data(),
                                                  static_cast<uint32_t>(state.size()),

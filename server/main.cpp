@@ -39,8 +39,9 @@ namespace {
 /// Типы сообщений прикладного уровня (совпадают с PacketType из shared/protocol.h).
 constexpr uint16_t kHandshake = 1;
 constexpr uint16_t kServerInfo = 37;
-constexpr uint16_t kPlayerNames = 38;
-constexpr uint16_t kAppearance = 39;
+constexpr uint16_t kStateBag = 40;
+constexpr uint16_t kRpc = 9;
+constexpr uint16_t kRpcSetAppearance = 1;
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
@@ -105,6 +106,55 @@ void SpawnStubPopulation(EntityRegistry& registry, uint32_t tick) {
 
 }  // namespace
 
+
+/// Отправляет одну дельту StateBag (§3.2) в соединение.
+void SendStateBagDelta(GnsServer& server, uint64_t connection, uint64_t entityId, StateKey key,
+                       const StateValue& value, uint32_t tick) {
+    std::vector<uint8_t> buffer;
+    ByteWriter writer(buffer);
+
+    writer.U16(kStateBag);
+    writer.U16(1);
+    writer.U64(entityId);
+    writer.U16(static_cast<uint16_t>(key));
+    EncodeStateValue(writer, value);
+
+    server.Send(connection, buffer.data(), buffer.size(), true);
+}
+
+/// Рассылает дельту всем заспавненным игрокам.
+void BroadcastStateBagDelta(GnsServer& server, ConnectionManager& connections, uint64_t entityId,
+                            StateKey key, const StateValue& value, uint32_t tick) {
+    std::vector<uint8_t> buffer;
+    ByteWriter writer(buffer);
+
+    writer.U16(kStateBag);
+    writer.U16(1);
+    writer.U64(entityId);
+    writer.U16(static_cast<uint16_t>(key));
+    EncodeStateValue(writer, value);
+
+    for (ClientSession* other : connections.All()) {
+        if (other->state != SessionState::Spawned) continue;
+        server.Send(other->connection, buffer.data(), buffer.size(), true);
+    }
+}
+
+/// CLOTHES_HASH: 10 компонентов по 3 байта = 30 байт (укладываемся в StateBytes).
+StateValue PackClothes(const std::vector<uint8_t>& appearance) {
+    StateBytes bytes{};
+    size_t offset = 0;
+
+    const size_t components = appearance.size() / 4;
+    for (size_t i = 0; i < components && offset + 3 <= bytes.size(); ++i) {
+        bytes[offset++] = appearance[i * 4 + 0];   // component
+        bytes[offset++] = appearance[i * 4 + 1];   // drawable
+        bytes[offset++] = appearance[i * 4 + 2];   // texture
+    }
+
+    return StateValue{bytes};
+}
+
 int main(int /*argc*/, char** /*argv*/) {
     const ServerConfig config = ServerConfig::Load("config/server_config.json");
 
@@ -157,7 +207,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.5.0", "0.5.0");
+    http.SetVersions("0.6.4", "0.6.4");
     http.SetStatusProvider([&connections]() {
         std::ostringstream json;
         json << "{\"players\":" << connections.Count() << "}";
@@ -258,23 +308,57 @@ int main(int /*argc*/, char** /*argv*/) {
                     server.Send(packet.connection, response.data(), response.size(), true);
                 }
 
-                // уже известные внешности — чтобы новый игрок сразу видел всех правильно
+                // §3.2: имя и одежда раздаются дельтами StateBag
+
+                {
+                    // имя строкой: тип 6 в StateValue — отдельный маленький пакет
+                    std::vector<uint8_t> nameOut;
+                    ByteWriter nameWriter(nameOut);
+                    nameWriter.U16(kStateBag);
+                    nameWriter.U16(1);
+                    nameWriter.U64(netId.id);
+                    nameWriter.U16(static_cast<uint16_t>(StateKey::NameTag));
+                    nameWriter.U8(6);
+                    nameWriter.U8(static_cast<uint8_t>(session->displayName.size()));
+                    for (const char ch : session->displayName) {
+                        nameWriter.U8(static_cast<uint8_t>(ch));
+                    }
+
+                    for (ClientSession* other : connections.All()) {
+                        if (other->state != SessionState::Spawned) continue;
+                        server.Send(other->connection, nameOut.data(), nameOut.size(), true);
+                    }
+                }
+
+                if (!session->appearance.empty()) {
+                    BroadcastStateBagDelta(server, connections, netId.id, StateKey::ClothesHash,
+                                           PackClothes(session->appearance), tick);
+                }
+
+                // новому игроку — состояние уже присутствующих
                 for (const ClientSession* other : connections.All()) {
-                    if (other->state != SessionState::Spawned || other->appearance.empty()) continue;
+                    if (other->state != SessionState::Spawned) continue;
 
                     const auto otherEntity = playerEntities.find(other->clientId);
                     if (otherEntity == playerEntities.end()) continue;
 
-                    std::vector<uint8_t> packetOut;
-                    ByteWriter packetWriter(packetOut);
-                    packetWriter.U16(kAppearance);
-                    packetWriter.U64(otherEntity->second);
-                    packetWriter.U8(static_cast<uint8_t>(other->appearance.size() / 4));
-                    for (const uint8_t value : other->appearance) {
-                        packetWriter.U8(value);
+                    std::vector<uint8_t> nameOut;
+                    ByteWriter nameWriter(nameOut);
+                    nameWriter.U16(kStateBag);
+                    nameWriter.U16(1);
+                    nameWriter.U64(otherEntity->second);
+                    nameWriter.U16(static_cast<uint16_t>(StateKey::NameTag));
+                    nameWriter.U8(6);
+                    nameWriter.U8(static_cast<uint8_t>(other->displayName.size()));
+                    for (const char ch : other->displayName) {
+                        nameWriter.U8(static_cast<uint8_t>(ch));
                     }
+                    server.Send(session->connection, nameOut.data(), nameOut.size(), true);
 
-                    server.Send(session->connection, packetOut.data(), packetOut.size(), true);
+                    if (!other->appearance.empty()) {
+                        SendStateBagDelta(server, session->connection, otherEntity->second,
+                                          StateKey::ClothesHash, PackClothes(other->appearance), tick);
+                    }
                 }
 
                 Log("игрок %s вошёл (clientId %u, сущность %llu)", session->displayName.c_str(),
@@ -282,9 +366,13 @@ int main(int /*argc*/, char** /*argv*/) {
                 continue;
             }
 
-            if (messageType == kAppearance) {
+            if (messageType == kRpc) {
                 ClientSession* session = connections.Find(packet.connection);
                 if (session == nullptr || session->state != SessionState::Spawned) continue;
+
+                // BAN-3: клиент не пишет state bag напрямую, только RPC
+                const uint16_t rpcId = reader.U16();
+                if (rpcId != kRpcSetAppearance) continue;
 
                 const uint8_t count = reader.U8();
                 session->appearance.clear();
@@ -300,19 +388,8 @@ int main(int /*argc*/, char** /*argv*/) {
                 const auto entityIt = playerEntities.find(session->clientId);
                 if (entityIt == playerEntities.end()) continue;
 
-                std::vector<uint8_t> out;
-                ByteWriter writer(out);
-                writer.U16(kAppearance);
-                writer.U64(entityIt->second);
-                writer.U8(count);
-                for (const uint8_t value : session->appearance) {
-                    writer.U8(value);
-                }
-
-                for (ClientSession* other : connections.All()) {
-                    if (other->state != SessionState::Spawned) continue;
-                    server.Send(other->connection, out.data(), out.size(), true);
-                }
+                BroadcastStateBagDelta(server, connections, entityIt->second, StateKey::ClothesHash,
+                                       PackClothes(session->appearance), tick);
 
                 Log("внешний вид %s: %u компонентов", session->displayName.c_str(), count);
                 continue;
@@ -375,7 +452,6 @@ int main(int /*argc*/, char** /*argv*/) {
 
         static double uptimeSeconds = 0.0;
         static double infoAccumulator = 0.0;
-        static double namesAccumulator = 0.0;
 
         const auto now = std::chrono::steady_clock::now();
         const double deltaSeconds = std::chrono::duration<double>(now - previous).count();
@@ -434,35 +510,18 @@ int main(int /*argc*/, char** /*argv*/) {
         const int worldHour = totalMinutes / 60;
         const int worldMinute = totalMinutes % 60;
 
-        // раз в 5 секунд раздаём имена игроков: по ним рисуются ники над головой
-        namesAccumulator += deltaSeconds;
-        if (namesAccumulator >= 5.0) {
-            namesAccumulator = 0.0;
+        // раз в секунду: состояние движения игроков дельтами StateBag (§3.2)
+        for (ClientSession* session : connections.All()) {
+            if (session->state != SessionState::Spawned) continue;
 
-            std::vector<uint8_t> namesBuffer;
-            ByteWriter namesWriter(namesBuffer);
-            namesWriter.U16(kPlayerNames);
-            namesWriter.U16(static_cast<uint16_t>(connections.Count()));
+            const auto entityIt = playerEntities.find(session->clientId);
+            if (entityIt == playerEntities.end()) continue;
 
-            for (const ClientSession* session : connections.All()) {
-                if (session->state != SessionState::Spawned) continue;
-
-                const auto entityIt = playerEntities.find(session->clientId);
-                if (entityIt == playerEntities.end()) continue;
-
-                namesWriter.U64(entityIt->second);
-                namesWriter.U8(static_cast<uint8_t>(session->displayName.size()));
-                for (const char ch : session->displayName) {
-                    namesWriter.U8(static_cast<uint8_t>(ch));
-                }
-            }
-
-            for (ClientSession* session : connections.All()) {
-                if (session->state != SessionState::Spawned) continue;
-                server.Send(session->connection, namesBuffer.data(), namesBuffer.size(), true);
-            }
+            BroadcastStateBagDelta(server, connections, entityIt->second, StateKey::MoveSpeed,
+                                   StateValue{static_cast<float>(session->moveSpeed) / 100.f}, tick);
+            BroadcastStateBagDelta(server, connections, entityIt->second, StateKey::AnimationState,
+                                   StateValue{static_cast<int32_t>(session->motionFlags)}, tick);
         }
-
         // раз в секунду сообщаем клиентам онлайн и время суток (для HUD)
         infoAccumulator += deltaSeconds;
         if (infoAccumulator >= 1.0) {

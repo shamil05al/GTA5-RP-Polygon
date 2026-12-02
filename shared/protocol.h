@@ -35,8 +35,7 @@ enum class PacketType : uint8_t {
     Correction = 35,
     Heartbeat = 36,
     ServerInfo = 37,
-    PlayerNames = 38,
-    Appearance = 39,   ///< CLOTHES_HASH по ТЗ §3.2
+    StateBag = 40,    ///< §3.2 StateBagDelta: надёжный канал
 };
 
 /// Канал доставки: определяет, как отправлять пакет.
