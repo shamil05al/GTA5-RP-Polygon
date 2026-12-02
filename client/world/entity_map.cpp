@@ -336,41 +336,23 @@ void EntityMap::Tick(float nowSeconds) {
                 }
 
                 if (targetVehicle != 0) {
-                    const Vehicle inside = PED::GET_VEHICLE_PED_IS_IN(entity.handle, false);
-
-                    if (inside != targetVehicle) {
-                        // Ещё не в машине: сбрасываем задачи и сажаем нативом
+                    // Шаг 1: если пед не в машине — сбрасываем задачи и сажаем
+                    if (PED::GET_VEHICLE_PED_IS_IN(entity.handle, false) != targetVehicle) {
                         TASK::CLEAR_PED_TASKS_IMMEDIATELY(entity.handle);
-                        ENTITY::SET_ENTITY_COLLISION(entity.handle, false, false);
                         TASK::TASK_WARP_PED_INTO_VEHICLE(entity.handle, targetVehicle, seatIndex);
-
-                        entity.seatSeconds = currentMs / 1000.f;
-                    } else {
-                        // Уже в машине: возвращаем коллизии, иначе пед
-                        // «проваливается» и не реагирует на мир
-                        ENTITY::SET_ENTITY_COLLISION(entity.handle, true, true);
-                        entity.seatSeconds = 0.f;
                     }
 
-                    // Журнал: один раз на попытку, чтобы видеть результат
-                    if (entity.seatSeconds > 0.f &&
-                        currentMs / 1000.f - entity.seatSeconds > 0.6f) {
-                        const bool seated =
-                            PED::GET_VEHICLE_PED_IS_IN(entity.handle, false) == targetVehicle;
-
-
-                        if (!seated) {
-                            // запасной путь: ставим педа в машину напрямую
-                            ENTITY::SET_ENTITY_COORDS(entity.handle,
-                                                      ENTITY::GET_ENTITY_COORDS(targetVehicle, true).x,
-                                                      ENTITY::GET_ENTITY_COORDS(targetVehicle, true).y,
-                                                      ENTITY::GET_ENTITY_COORDS(targetVehicle, true).z,
-                                                      false, false, false, false);
-                            ENTITY::SET_ENTITY_COLLISION(entity.handle, true, true);
-                        }
-
-                        entity.seatSeconds = 0.f;
+                    // Шаг 2: главное — жёсткая привязка к машине.
+                    // Без неё физика GTA выталкивает педа из кузова, и мы
+                    // получаем бесконечный цикл «посадка → вылет».
+                    if (ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(entity.handle, targetVehicle) == FALSE) {
+                        ENTITY::ATTACH_ENTITY_TO_ENTITY(entity.handle, targetVehicle, -1,
+                                                        0.0f, 0.0f, 0.0f,
+                                                        0.0f, 0.0f, 0.0f,
+                                                        false, false, false, true, 0, true);
                     }
+
+                    ENTITY::SET_ENTITY_COLLISION(entity.handle, false, false);
                 }
 
                 ++it;
@@ -380,6 +362,11 @@ void EntityMap::Tick(float nowSeconds) {
             // Флаг «в машине» снят, но пед ещё сидит — выпускаем его
             if (entity.wasInVehicle) {
                 entity.wasInVehicle = false;
+
+                // Отвязываем, иначе пед останется «приклеенным» к машине
+                if (ENTITY::IS_ENTITY_ATTACHED(entity.handle) != FALSE) {
+                    ENTITY::DETACH_ENTITY(entity.handle, true, true);
+                }
 
                 const Vehicle currentVehicle = PED::GET_VEHICLE_PED_IS_IN(entity.handle, false);
                 if (currentVehicle != 0) {
