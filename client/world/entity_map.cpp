@@ -478,6 +478,12 @@ bool EntityMap::ApplyAppearance(LocalEntity& entity) {
 void EntityMap::SetAppearance(uint64_t netId, std::vector<uint8_t> appearance) {
     appearances_[netId] = std::move(appearance);
 
+    // Внешность пришла позже создания — применяем заново, иначе пед\n    // останется в дефолтной модели (лысый в синей футболке)
+    {
+        const auto entityIt = entities_.find(netId);
+        if (entityIt != entities_.end()) entityIt->second.appearanceApplied = false;
+    }
+
     // если пед уже создан — переодеваем сразу
     const auto it = entities_.find(netId);
     if (it == entities_.end()) return;
