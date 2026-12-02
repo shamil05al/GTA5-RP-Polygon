@@ -57,6 +57,9 @@ constexpr float kMaxPedSpeed = 12.f;        // бег ~43 км/ч
 constexpr float kMoveTolerance = 2.5f;      // мягкий люфт на пакет
 constexpr float kTeleportDistance = 100.f;  // жёсткий порог
 
+/// Одежда из базы по clientId — чтобы показать её другим сразу при входе
+std::unordered_map<uint32_t, std::vector<uint8_t>> g_dbClothes;
+
 std::atomic<uint32_t> rejectedAuthority{0};
 std::atomic<uint32_t> rejectedTeleports{0};
 std::atomic<uint32_t> rejectedSpeed{0};
@@ -361,7 +364,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.29", "0.9.29");
+    http.SetVersions("0.9.30", "0.9.30");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -534,6 +537,7 @@ int main(int /*argc*/, char** /*argv*/) {
                         if (sanePosition) {
                             spawnPoint = saved->position;
                             spawnHeading = saved->heading;
+                            g_dbClothes[session->clientId] = saved->clothes;
 
                             Log("персонаж %s из базы: %.1f %.1f %.1f, денег %lld",
                                 saved->displayName.c_str(), spawnPoint.x, spawnPoint.y, spawnPoint.z,
@@ -568,6 +572,27 @@ int main(int /*argc*/, char** /*argv*/) {
 
                         Log("имя для других: %s", session->displayName.c_str());
                     }
+
+                    // §3.2 CLOTHES_HASH: одежда из базы видна сразу
+                    {
+                        const auto clothesIt = g_dbClothes.find(session->clientId);
+
+                        if (clothesIt != g_dbClothes.end() && !clothesIt->second.empty()) {
+                            std::array<uint8_t, 32> clothesBytes{};
+                            const size_t clothesLength =
+                                std::min(clothesIt->second.size(), clothesBytes.size());
+                            std::copy_n(clothesIt->second.begin(), clothesLength,
+                                        clothesBytes.begin());
+
+                            BroadcastStateBagDelta(server, connections, netId.id,
+                                                   StateKey::ClothesHash,
+                                                   StateValue{clothesBytes}, tick);
+
+                            Log("одежда для других: %zu деталей (%s)",
+                                clothesIt->second.size() / 3, session->displayName.c_str());
+                        }
+                    }
+
                     session->heading = spawnHeading;
                     session->lastMoveSeconds = uptimeSeconds;
                     session->spawnSeconds = uptimeSeconds;
