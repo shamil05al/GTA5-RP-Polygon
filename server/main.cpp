@@ -357,7 +357,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.9", "0.9.9");
+    http.SetVersions("0.9.10", "0.9.10");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -534,6 +534,13 @@ int main(int /*argc*/, char** /*argv*/) {
                     writer.Float(spawnPoint.y);
                     writer.Float(spawnPoint.z);
                     writer.Float(spawnHeading);
+
+                    // Сервер обязан знать, откуда игрок начал: иначе первый же
+                    // пакет состояния выглядит как телепорт из нуля координат
+                    session->position = spawnPoint;
+                    session->heading = spawnHeading;
+                    session->lastMoveSeconds = uptimeSeconds;
+                    session->spawnSeconds = uptimeSeconds;
 
                     server.Send(packet.connection, response.data(), response.size(), true);
                 }
