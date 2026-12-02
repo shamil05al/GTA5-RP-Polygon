@@ -12,6 +12,7 @@ struct OverlayData {
     int worldMinute = 0;
     unsigned int worldEntities = 0;
     unsigned int worldFingerprint = 0;
+    int rttMs = -1;
 };
 
 class DebugOverlay {

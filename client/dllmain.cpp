@@ -43,6 +43,7 @@ constexpr uint16_t kEntityCreate = 3;
 constexpr uint16_t kEntityDestroy = 4;
 constexpr uint16_t kCorrection = 35;
 constexpr uint16_t kVehicleState = 41;
+constexpr uint16_t kHeartbeat = 36;
 constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
@@ -79,6 +80,8 @@ bool g_appearanceSent = false;
 std::unordered_map<uint64_t, float> g_entitySpeeds;
 std::unordered_map<uint64_t, uint8_t> g_entityMotion;
 int g_onlinePlayers = -1;
+int g_rttMs = -1;                 ///< последний измеренный RTT
+double g_lastHeartbeatSent = 0.0;
 int g_worldHour = -1;
 int g_worldMinute = 0;
 bool g_hasWorldTime = false;      // -1 = ещё не знаем
@@ -273,6 +276,21 @@ void SendVehicleState() {
     g_client.Send(buffer.data(), buffer.size(), false);
 }
 
+// Heartbeat: раз в 2 секунды, по нему меряем RTT (метрика приёмки ≤100 мс)
+void SendHeartbeat() {
+    const double now = NowSeconds();
+    if (now - g_lastHeartbeatSent < 2.0) return;
+
+    g_lastHeartbeatSent = now;
+
+    std::vector<uint8_t> buffer;
+    gmp::ByteWriter writer(buffer);
+    writer.U16(kHeartbeat);
+    writer.U32(static_cast<uint32_t>(now * 1000.0));   // отметка времени клиента
+
+    g_client.Send(buffer.data(), buffer.size(), false);
+}
+
 void SendMyState() {
     const Ped player = PLAYER::PLAYER_PED_ID();
     if (player == 0) return;
@@ -334,6 +352,15 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
     gmp::ByteReader reader(payload.data(), payload.size());
     const uint16_t type = reader.U16();
+
+    if (type == kHeartbeat) {
+        const uint32_t sentMs = reader.U32();
+        if (reader.Failed()) return;
+
+        const int rtt = static_cast<int>(NowSeconds() * 1000.0) - static_cast<int>(sentMs);
+        if (rtt >= 0 && rtt < 5000) g_rttMs = rtt;
+        return;
+    }
 
     if (type == kCorrection) {
         // Сервер не согласился с позицией — мягкий откат (ответ на вопрос 13)
@@ -597,6 +624,7 @@ static void scriptMain() {
             if (now >= g_nextState) {
                 g_nextState = now + kStateInterval;
                 SendMyState();
+                SendHeartbeat();
                 SendVehicleState();
             }
 
@@ -628,6 +656,7 @@ static void scriptMain() {
         overlay.worldMinute = g_worldMinute;
         overlay.worldEntities = static_cast<unsigned int>(g_entities.Count());
         overlay.worldFingerprint = g_entities.WorldFingerprint();
+        overlay.rttMs = g_rttMs;
         g_overlay.Draw(overlay);
         DrawNameTags();
 

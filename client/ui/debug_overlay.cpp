@@ -14,10 +14,18 @@ void DebugOverlay::Draw(const OverlayData& data) const {
     if (data.onlinePlayers < 0) {
         std::snprintf(line, sizeof(line), "Polygon RP  |  подключаюсь");
     } else {
-        std::snprintf(line, sizeof(line),
-                      "Polygon RP | онлайн %d | %02d:%02d | мир %u:%04X",
-                      data.onlinePlayers, data.worldHour < 0 ? 0 : data.worldHour,
-                      data.worldMinute, data.worldEntities, data.worldFingerprint & 0xFFFF);
+        if (data.rttMs >= 0) {
+            std::snprintf(line, sizeof(line),
+                          "Polygon RP | онлайн %d | %02d:%02d | мир %u:%04X | %d мс",
+                          data.onlinePlayers, data.worldHour < 0 ? 0 : data.worldHour,
+                          data.worldMinute, data.worldEntities,
+                          data.worldFingerprint & 0xFFFF, data.rttMs);
+        } else {
+            std::snprintf(line, sizeof(line),
+                          "Polygon RP | онлайн %d | %02d:%02d | мир %u:%04X",
+                          data.onlinePlayers, data.worldHour < 0 ? 0 : data.worldHour,
+                          data.worldMinute, data.worldEntities, data.worldFingerprint & 0xFFFF);
+        }
     }
 
     HUD::SET_TEXT_FONT(4);

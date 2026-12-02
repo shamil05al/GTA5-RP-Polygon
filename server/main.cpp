@@ -62,6 +62,7 @@ std::atomic<uint32_t> rejectedSpeed{0};
 
 constexpr uint16_t kCorrection = 35;
 constexpr uint16_t kVehicleState = 41;
+constexpr uint16_t kHeartbeat = 36;
 constexpr uint16_t kEntityCreate = 3;
 constexpr uint16_t kEntityDestroy = 4;
 constexpr uint16_t kStateBag = 40;
@@ -354,7 +355,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.6", "0.9.6");
+    http.SetVersions("0.9.7", "0.9.7");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -671,6 +672,17 @@ int main(int /*argc*/, char** /*argv*/) {
                                     tick);
 
                 vehicle->lastOwnerUpdateTick = tick;
+                continue;
+            }
+
+            if (messageType == kHeartbeat) {
+                // Отвечаем тем же пакетом: клиент считает RTT
+                std::vector<uint8_t> echo;
+                ByteWriter echoWriter(echo);
+                echoWriter.U16(kHeartbeat);
+                echoWriter.U32(reader.U32());
+
+                server.Send(packet.connection, echo.data(), echo.size(), false);
                 continue;
             }
 
