@@ -10,7 +10,9 @@ namespace polygon {
 
 namespace {
 constexpr float kMaxExtrapolationMs = 200.f;
-constexpr float kInterpDelayMs = 120.f;
+// 70 мс вместо 120: меньше задержка у наблюдателя,
+// при 20 Гц снапшотах и keepalive 60 мс буфера хватает
+constexpr float kInterpDelayMs = 70.f;
 // Дельта-сжатие не присылает неизменившиеся сущности, поэтому таймаут
 // должен быть большим: удаление выполняет EntityDestroy
 constexpr float kDespawnSeconds = 90.f;
@@ -387,6 +389,11 @@ void EntityMap::Tick(float nowSeconds) {
 
             if (pedDistance > 12.f) {
                 // респавн владельца — иначе пед будет идти полчаса
+                ENTITY::SET_ENTITY_COORDS(entity.handle, state.position.x, state.position.y,
+                                          state.position.z, false, false, false, true);
+            } else if (pedDistance > 1.2f) {
+                // Пед отстал от серверной позиции: подтягиваем,
+                // иначе задержка накапливается и «другой игрок в прошлом»
                 ENTITY::SET_ENTITY_COORDS(entity.handle, state.position.x, state.position.y,
                                           state.position.z, false, false, false, true);
             } else if (pedDistance > 0.8f) {

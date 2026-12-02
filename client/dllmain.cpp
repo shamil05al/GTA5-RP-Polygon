@@ -52,7 +52,7 @@ constexpr uint16_t kRpcSetAppearance = 1;
 constexpr uint16_t kRpcRequestSpawnVehicle = 2;
 constexpr uint16_t kRpcReportDamage = 3;
 
-constexpr double kStateInterval = 0.05;   // 20 Гц
+constexpr double kStateInterval = 0.033;  // 30 Гц: меньше задержка у других
 
 polygon::GnsClient g_client;
 polygon::EntityMap g_entities;
