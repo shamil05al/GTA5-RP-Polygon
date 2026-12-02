@@ -82,6 +82,7 @@ bool g_appearanceSent = false;
 std::unordered_map<uint64_t, float> g_entitySpeeds;
 std::unordered_map<uint64_t, uint8_t> g_entityMotion;
 int g_onlinePlayers = -1;
+uint64_t g_myVehicleNetId = 0;   ///< в какой машине сижу (для наблюдателей)
 int g_rttMs = -1;                 ///< последний измеренный RTT
 double g_lastHeartbeatSent = 0.0;
 int g_worldHour = -1;
@@ -390,6 +391,16 @@ void SendMyState() {
     if (GetAsyncKeyState(VK_RBUTTON) & 0x8000) inputFlags |= 64;   // прицел
     if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) inputFlags |= 128;  // выстрел
     writer.U8(inputFlags);
+
+    // в какой машине сижу: наблюдатели посадят педа именно в неё
+    uint64_t vehicleNetId = 0;
+    if (PED::IS_PED_IN_ANY_VEHICLE(player, false) != FALSE) {
+        const Vehicle myVehicle = PED::GET_VEHICLE_PED_IS_IN(player, false);
+        if (myVehicle != 0) vehicleNetId = g_entities.FindNetIdByHandle(myVehicle);
+    }
+
+    g_myVehicleNetId = vehicleNetId;
+    writer.U64(vehicleNetId);
 
     g_client.Send(buffer.data(), buffer.size(), false);
 }

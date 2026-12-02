@@ -359,7 +359,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.17", "0.9.17");
+    http.SetVersions("0.9.18", "0.9.18");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -805,12 +805,24 @@ int main(int /*argc*/, char** /*argv*/) {
                 const uint16_t moveSpeed = reader.U16();
                 const uint8_t motionFlags = reader.U8();
                 const uint8_t inputFlags = reader.U8();
+                const uint64_t clientVehicleId = reader.U64();
 
                 if (reader.Failed()) continue;
 
                 session->moveSpeed = moveSpeed;
                 session->motionFlags = motionFlags;
                 session->inputFlags = inputFlags;
+
+                if (clientVehicleId != session->vehicleEntityId) {
+                    session->vehicleEntityId = clientVehicleId;
+
+                    const auto playerEntity = playerEntities.find(session->clientId);
+                    if (playerEntity != playerEntities.end()) {
+                        BroadcastStateBagDelta(server, connections, playerEntity->second,
+                                               StateKey::VehicleId,
+                                               StateValue{static_cast<int32_t>(clientVehicleId)}, tick);
+                    }
+                }
                 session->lastStateSeconds = uptimeSeconds;
 
                 // --- Валидация движения (гибрид C из ответа на вопрос 10) ---

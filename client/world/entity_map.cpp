@@ -160,15 +160,8 @@ void EntityMap::Tick(float nowSeconds) {
                 continue;
             }
 
-            // Если в машине сидит любой пед, её физикой тоже управляет игра:
-            // иначе телепорт бьёт машину и выкидывает водителя
-            {
-                const Vehicle driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(entity.handle, -1, false);
-                if (driver != 0) {
-                    ++it;
-                    continue;
-                }
-            }
+            // Чужую машину обновляем ВСЕГДА, даже если в ней сидит пед:
+            // иначе у наблюдателя она стоит, пока водитель уезжает
 
             // Чужие машины: мягкая коррекция, только если ушли далеко.
             // Скорость не обнуляем — иначе машина висит в воздухе.
@@ -232,12 +225,33 @@ void EntityMap::Tick(float nowSeconds) {
         } else {
             // ANIMATION_STATE бит 4: игрок в машине. Сажаем педа внутрь,
             // иначе он «вылетает» из неё и бьёт её каждую секунду
+            // §3.2: сервер говорит, в какой машине сидит игрок (VehicleId)
             if ((entity.motionFlags & 4) != 0) {
-                const Vehicle myVehicle = PED::GET_VEHICLE_PED_IS_IN(entity.handle, false);
+                int vehicleId = 0;
 
-                if (myVehicle == 0) {
-                    // ищем ближайшую машину и сажаем один раз
+                const auto vehicleIt = entity.stateCache.find(
+                    static_cast<uint16_t>(gmp::StateKey::VehicleId));
+
+                if (vehicleIt != entity.stateCache.end()) {
+                    if (const int32_t* value = std::get_if<int32_t>(&vehicleIt->second)) {
+                        vehicleId = *value;
+                    }
+                }
+
+                int targetVehicle = 0;
+
+                if (vehicleId > 0) {
+                    const auto carIt = entities_.find(static_cast<uint64_t>(vehicleId));
+                    if (carIt != entities_.end() && carIt->second.handle != 0 &&
+                        ENTITY::DOES_ENTITY_EXIST(carIt->second.handle)) {
+                        targetVehicle = carIt->second.handle;
+                    }
+                }
+
+                // сервер не сказал — ищем ближайшую машину (запасной путь)
+                if (targetVehicle == 0) {
                     const Vector3 pedPos = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
+                    float bestDistance = 36.f;   // 6 м
 
                     for (const auto& other : entities_) {
                         if (other.second.type != static_cast<int>(gmp::EntityType::Vehicle)) continue;
@@ -248,11 +262,19 @@ void EntityMap::Tick(float nowSeconds) {
                         const float dx = pedPos.x - carPos.x;
                         const float dy = pedPos.y - carPos.y;
                         const float dz = pedPos.z - carPos.z;
+                        const float distance = dx * dx + dy * dy + dz * dz;
 
-                        if (dx * dx + dy * dy + dz * dz > 36.f) continue;   // 6 м
+                        if (distance < bestDistance) {
+                            bestDistance = distance;
+                            targetVehicle = other.second.handle;
+                        }
+                    }
+                }
 
-                        PED::SET_PED_INTO_VEHICLE(entity.handle, other.second.handle, -1);
-                        break;
+                if (targetVehicle != 0) {
+                    // если ещё не в ней — сажаем один раз
+                    if (PED::GET_VEHICLE_PED_IS_IN(entity.handle, false) != targetVehicle) {
+                        PED::SET_PED_INTO_VEHICLE(entity.handle, targetVehicle, -1);
                     }
                 }
 
