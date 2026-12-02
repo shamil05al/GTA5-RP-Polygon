@@ -459,12 +459,20 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
         const Ped player = PLAYER::PLAYER_PED_ID();
 
+        // Сначала поднимаем педа, иначе сетевой респавн не сработает
+        if (PED::IS_PED_DEAD_OR_DYING(player, true) != FALSE) {
+            PED::RESURRECT_PED(player);
+            ENTITY::SET_ENTITY_HEALTH(player, 200, 0);
+        }
+
+        PED::CLEAR_PED_BLOOD_DAMAGE(player);
+        TASK::CLEAR_PED_TASKS_IMMEDIATELY(player);
+
+        // Сетевой респавн: перебивает одиночную «загрузку» после смерти
+        NETWORK::NETWORK_RESURRECT_LOCAL_PLAYER(x, y, z, heading, FALSE, FALSE, 0);
+
         ENTITY::SET_ENTITY_COORDS(player, x, y, z, false, false, false, true);
         ENTITY::SET_ENTITY_HEADING(player, heading);
-
-        PED::RESURRECT_PED(player);
-        PED::CLEAR_PED_BLOOD_DAMAGE(player);
-        ENTITY::SET_ENTITY_HEALTH(player, 200, 0);
 
         Log("[клиент] возрождён в %.1f %.1f %.1f", x, y, z);
         return;
