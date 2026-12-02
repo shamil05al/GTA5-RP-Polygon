@@ -254,6 +254,7 @@ int main(int /*argc*/, char** /*argv*/) {
 #endif
 
     EntityRegistry registry;
+    std::unordered_map<uint32_t, uint64_t> playerEntities;
     OwnershipManager ownership(config.ownership);
     InterestManager interest(InterestConfig{config.interest.enterRadius, config.interest.exitRadius,
                                             config.interest.maxKnownPerClient});
@@ -278,8 +279,35 @@ int main(int /*argc*/, char** /*argv*/) {
 
     callbacks.onDisconnected = [&](uint64_t connection, int reason) {
         ClientSession* session = connections.Find(connection);
+
         if (session != nullptr) {
             interest.Remove(session->clientId);
+
+            // Убираем персонажа из мира: иначе у остальных остаётся его «труп»
+            const auto entityIt = playerEntities.find(session->clientId);
+
+            if (entityIt != playerEntities.end()) {
+                const uint64_t entityId = entityIt->second;
+
+                for (ClientSession* other : connections.All()) {
+                    if (other->knownEntities.count(entityId) == 0) continue;
+
+                    std::vector<uint8_t> destroyBuffer;
+                    ByteWriter destroyWriter(destroyBuffer);
+                    destroyWriter.U16(kEntityDestroy);
+                    destroyWriter.U64(entityId);
+
+                    server.Send(other->connection, destroyBuffer.data(), destroyBuffer.size(), true);
+                    other->knownEntities.erase(entityId);
+                }
+
+                registry.Destroy(entityId);
+                playerEntities.erase(entityIt);
+
+                Log("персонаж %s удалён из мира (сущность %llu)", session->displayName.c_str(),
+                    static_cast<unsigned long long>(entityId));
+            }
+
             Log("отключение %llu (%s), причина %d", static_cast<unsigned long long>(connection),
                 session->displayName.c_str(), reason);
         }
@@ -368,9 +396,7 @@ int main(int /*argc*/, char** /*argv*/) {
     double interestAccumulator = 0.0;
 
     std::vector<IncomingPacket> packets;
-    std::unordered_map<uint32_t, uint64_t> playerEntities;
-
-    auto previous = std::chrono::steady_clock::now();
+        auto previous = std::chrono::steady_clock::now();
 
     for (;;) {
         packets.clear();
@@ -683,6 +709,24 @@ int main(int /*argc*/, char** /*argv*/) {
 
                     server.Send(session->connection, createBuffer.data(), createBuffer.size(), true);
                     session->knownEntities.insert(entityPair.first);
+                }
+
+                // Scope events: сущность вышла из радиуса — шлём EntityDestroy,
+                // чтобы клиент не держал её у себя
+                for (auto knownIt = session->knownEntities.begin();
+                     knownIt != session->knownEntities.end();) {
+                    if (interest.Knows(session->clientId, *knownIt)) {
+                        ++knownIt;
+                        continue;
+                    }
+
+                    std::vector<uint8_t> destroyBuffer;
+                    ByteWriter destroyWriter(destroyBuffer);
+                    destroyWriter.U16(kEntityDestroy);
+                    destroyWriter.U64(*knownIt);
+
+                    server.Send(session->connection, destroyBuffer.data(), destroyBuffer.size(), true);
+                    knownIt = session->knownEntities.erase(knownIt);
                 }
 
                 builder.Build(registry, known, session->position, tick, snapshot);

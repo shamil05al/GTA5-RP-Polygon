@@ -28,7 +28,11 @@ struct LocalEntity {
     gmp::EntityNetId netId;
     EntityState state = EntityState::Pending;
     bool appearanceApplied = false;
+    int appliedHealth = -1;
     uint8_t motionFlags = 0;   ///< ANIMATION_STATE с сервера
+    /// §3.3: кэш состояния — рендер идёт только из него
+    std::unordered_map<uint16_t, gmp::StateValue> stateCache;
+
     gmp::Vec3 taskTarget;              ///< куда выдали задачу
     float taskSeconds = -100.f;        ///< когда выдали задачу
     float lastProgressSeconds = 0.f;  ///< когда пед последний раз приближался к цели
@@ -71,6 +75,9 @@ public:
     /// ТЗ §6: создание сущности приходит отдельным пакетом EntityCreate.
     void CreateFromServer(uint64_t entityId, int type, uint32_t modelHash,
                           const gmp::Vec3& position, float heading, float nowSeconds);
+
+    /// §3.3: сохранить значение состояния из state bag.
+    void StoreState(uint64_t netId, gmp::StateKey key, gmp::StateValue value);
 
     /// Отпечаток мира: одинаковый у всех клиентов, если мир совпадает.
     /// Считается по id, типу и позиции (шаг 0.25 м).

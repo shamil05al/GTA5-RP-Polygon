@@ -336,6 +336,9 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
             const gmp::StateValue value = DecodeStateValue(reader);
             if (reader.Failed()) break;
 
+            // §3.3: любое состояние кладём в кэш сущности
+            g_entities.StoreState(entityId, static_cast<gmp::StateKey>(key), value);
+
             switch (static_cast<gmp::StateKey>(key)) {
                 case gmp::StateKey::ClothesHash: {
                     // std::get бросает при несовпадении типа — проверяем явно

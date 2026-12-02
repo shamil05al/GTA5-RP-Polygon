@@ -119,6 +119,21 @@ void EntityMap::Tick(float nowSeconds) {
             continue;
         }
 
+        // §3.2 HEALTH/ARMOR: значения приходят state bag-ом, рендер из кэша
+        {
+            const auto healthIt = entity.stateCache.find(
+                static_cast<uint16_t>(gmp::StateKey::Health));
+
+            if (healthIt != entity.stateCache.end()) {
+                if (const int32_t* health = std::get_if<int32_t>(&healthIt->second)) {
+                    if (*health > 0 && *health <= 200 && *health != entity.appliedHealth) {
+                        entity.appliedHealth = *health;
+                        ENTITY::SET_ENTITY_HEALTH(entity.handle, *health, 0);
+                    }
+                }
+            }
+        }
+
         const gmp::InterpolatedState state =
             entity.ring.Sample(currentMs - kInterpDelayMs, kMaxExtrapolationMs);
 
@@ -349,6 +364,13 @@ uint32_t EntityMap::WorldFingerprint() const {
     }
 
     return hash;
+}
+
+void EntityMap::StoreState(uint64_t netId, gmp::StateKey key, gmp::StateValue value) {
+    const auto it = entities_.find(netId);
+    if (it == entities_.end()) return;
+
+    it->second.stateCache[static_cast<uint16_t>(key)] = std::move(value);
 }
 
 void EntityMap::Clear() {
