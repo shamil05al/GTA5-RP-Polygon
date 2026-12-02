@@ -71,6 +71,8 @@ constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
 constexpr uint16_t kRpcRequestSpawnVehicle = 2;
 constexpr uint16_t kRpcReportDamage = 3;
+constexpr uint16_t kRpcDeath = 4;
+constexpr uint16_t kRespawn = 42;
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
@@ -359,7 +361,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.26", "0.9.26");
+    http.SetVersions("0.9.27", "0.9.27");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -626,6 +628,14 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 // BAN-3: клиент не пишет state bag напрямую, только RPC
                 const uint16_t rpcId = reader.U16();
+                if (rpcId == kRpcDeath) {
+                    // Игрок умер: сервер решает, когда возродить
+                    if (session->deathSeconds <= 0.0) {
+                        session->deathSeconds = uptimeSeconds;
+                        Log("смерть: %s", session->displayName.c_str());
+                    }
+                    continue;
+                }
                 if (rpcId == kRpcReportDamage) {
                     const uint64_t vehicleId = reader.U64();
                     const float bodyHealth = reader.Float();

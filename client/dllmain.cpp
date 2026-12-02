@@ -44,6 +44,8 @@ constexpr uint16_t kEntityDestroy = 4;
 constexpr uint16_t kCorrection = 35;
 constexpr uint16_t kVehicleState = 41;
 constexpr uint16_t kHeartbeat = 36;
+constexpr uint16_t kRespawn = 42;
+constexpr uint16_t kRpcDeath = 4;
 constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
@@ -339,6 +341,33 @@ void ReportVehicleDamage() {
     g_client.Send(buffer.data(), buffer.size(), true);
 }
 
+// Смерть: сообщаем серверу, он решает, когда и где возродить.
+// Без этого игра виснет на экране смерти.
+void ReportDeathIfNeeded() {
+    static bool reported = false;
+
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    if (player == 0) return;
+
+    const bool dead = PED::IS_PED_DEAD_OR_DYING(player, true) != FALSE;
+
+    if (!dead) {
+        reported = false;
+        return;
+    }
+
+    if (reported) return;
+    reported = true;
+
+    std::vector<uint8_t> buffer;
+    gmp::ByteWriter writer(buffer);
+    writer.U16(kRpc);
+    writer.U16(kRpcDeath);
+
+    g_client.Send(buffer.data(), buffer.size(), true);
+    Log("[клиент] сообщил о смерти");
+}
+
 void SendMyState() {
     const Ped player = PLAYER::PLAYER_PED_ID();
     if (player == 0) return;
@@ -417,6 +446,27 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
         const int rtt = static_cast<int>(NowSeconds() * 1000.0) - static_cast<int>(sentMs);
         if (rtt >= 0 && rtt < 5000) g_rttMs = rtt;
+        return;
+    }
+
+    if (type == kRespawn) {
+        const float x = reader.Float();
+        const float y = reader.Float();
+        const float z = reader.Float();
+        const float heading = reader.Float();
+
+        if (reader.Failed()) return;
+
+        const Ped player = PLAYER::PLAYER_PED_ID();
+
+        ENTITY::SET_ENTITY_COORDS(player, x, y, z, false, false, false, true);
+        ENTITY::SET_ENTITY_HEADING(player, heading);
+
+        PED::RESURRECT_PED(player);
+        PED::CLEAR_PED_BLOOD_DAMAGE(player);
+        ENTITY::SET_ENTITY_HEALTH(player, 200, 0);
+
+        Log("[клиент] возрождён в %.1f %.1f %.1f", x, y, z);
         return;
     }
 
@@ -706,6 +756,7 @@ static void scriptMain() {
                 g_nextState = now + kStateInterval;
                 SendMyState();
                 SendHeartbeat();
+                ReportDeathIfNeeded();
                 SendVehicleState();
                 ReportVehicleDamage();
             }

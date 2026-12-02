@@ -45,7 +45,8 @@ struct ClientSession {
     int lastSentMoveSpeed = -1;
     uint8_t inputFlags = 0;        ///< W/A/S/D/Shift/Space/прицел/выстрел
     double lastMoveSeconds = 0.0;
-    double spawnSeconds = 0.0;   ///< когда игрок вошёл (льгота на телепорт спавна)  ///< для расчёта допустимого шага
+    double spawnSeconds = 0.0;
+    double deathSeconds = 0.0;   ///< когда умер (0 — жив)   ///< когда игрок вошёл (льгота на телепорт спавна)  ///< для расчёта допустимого шага
     uint8_t motionFlags = 0;      ///< 1 = целится, 2 = рэгдолл, 4 = в машине
 
     /// CLOTHES_HASH: пары component/drawable/texture/palette.
