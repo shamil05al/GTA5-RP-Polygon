@@ -73,16 +73,21 @@ void SpawnStubPopulation(EntityRegistry& registry, uint32_t tick) {
     };
 
     const Stub stubs[] = {
-        {EntityType::Vehicle, 200.0f, -800.0f, 30.0f, 90.0f},
-        {EntityType::Vehicle, 215.0f, -805.0f, 30.0f, 180.0f},
-        {EntityType::Vehicle, 230.0f, -795.0f, 30.0f, 45.0f},
+        {EntityType::Vehicle, 200.0f, -800.0f, 30.0f, 90.0f},    // sultan
+        {EntityType::Vehicle, 215.0f, -805.0f, 30.0f, 180.0f},   // sultan
+        {EntityType::Vehicle, 230.0f, -795.0f, 30.0f, 45.0f},    // police
         {EntityType::Ped, 205.0f, -810.0f, 30.0f, 0.0f},
         {EntityType::Ped, 210.0f, -815.0f, 30.0f, 120.0f},
         {EntityType::Ped, 220.0f, -812.0f, 30.0f, 240.0f},
     };
 
+    // модели: sultan, police, a_m_y_skater_01 (проверенные joaat-хеши)
+    const uint32_t models[] = {970598228u, 970598228u, 2046537925u,
+                               3251894647u, 3251894647u, 3251894647u};
+
+    size_t index = 0;
     for (const Stub& stub : stubs) {
-        registry.Create(stub.type, 0, Vec3(stub.x, stub.y, stub.z), stub.heading,
+        registry.Create(stub.type, models[index++], Vec3(stub.x, stub.y, stub.z), stub.heading,
                         /*ownerClientId*/ 0, AuthorityMode::StaticFrozen, tick);
     }
 
@@ -179,14 +184,14 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 const AuthOutcome outcome = connections.Authenticate(packet.connection, ticket);
 
-                std::vector<uint8_t> response;
-                ByteWriter writer(response);
-                writer.U16(kHandshakeResult);
-                writer.U8(outcome.ok ? kAuthOk : kAuthBadTicket);
-
-                server.Send(packet.connection, response.data(), response.size(), true);
-
                 if (!outcome.ok) {
+                    std::vector<uint8_t> response;
+                    ByteWriter writer(response);
+                    writer.U16(kHandshakeResult);
+                    writer.U8(kAuthBadTicket);
+                    writer.U64(0);
+                    server.Send(packet.connection, response.data(), response.size(), true);
+
                     Log("отказ в подключении: %s", outcome.reason.c_str());
                     continue;
                 }
@@ -198,12 +203,32 @@ int main(int /*argc*/, char** /*argv*/) {
                 session->state = SessionState::Spawned;
 
                 // игрок как сущность ядра
-                const EntityNetId netId = registry.Create(EntityType::PlayerPed, 0, session->position,
-                                                          0.f, session->clientId,
+                constexpr uint32_t kFreemodeModel = 1885233650u;   // mp_m_freemode_01
+
+                const EntityNetId netId = registry.Create(EntityType::PlayerPed, kFreemodeModel,
+                                                          session->position, 0.f, session->clientId,
                                                           AuthorityMode::PlayerOwned, tick);
                 playerEntities[session->clientId] = netId.id;
 
                 interest.SetPosition(session->clientId, session->position, session->dimension);
+
+                // Для проверки синхры: одна машина рядом с игроком, чтобы он её сразу увидел
+                {
+                    const Vec3 near(session->position.x + 4.f, session->position.y, session->position.z);
+                    registry.Create(EntityType::Vehicle, 970598228u, near, 0.f, 0,
+                                    AuthorityMode::StaticFrozen, tick);
+                    Log("тестовая машина рядом с %s", session->displayName.c_str());
+                }
+
+                // ответ клиенту: статус + id его сущности (чтобы не создавал дубль себя)
+                {
+                    std::vector<uint8_t> response;
+                    ByteWriter writer(response);
+                    writer.U16(kHandshakeResult);
+                    writer.U8(kAuthOk);
+                    writer.U64(netId.id);
+                    server.Send(packet.connection, response.data(), response.size(), true);
+                }
 
                 Log("игрок %s вошёл (clientId %u, сущность %llu)", session->displayName.c_str(),
                     session->clientId, static_cast<unsigned long long>(netId.id));

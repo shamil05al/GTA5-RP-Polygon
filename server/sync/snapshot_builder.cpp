@@ -53,6 +53,8 @@ void SnapshotBuilder::Build(const EntityRegistry& registry, const std::unordered
         snapshot.stateFlags = 0;
         snapshot.healthPct = 100;
         snapshot.deltaMask = 0xFF;   // первая версия: полное состояние
+        snapshot.modelHash = entity.modelHash;
+        snapshot.type = static_cast<uint8_t>(entity.type);
 
         out.entities.push_back(snapshot);
     }

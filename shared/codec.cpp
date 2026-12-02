@@ -30,6 +30,8 @@ size_t EncodeSnapshot(const Snapshot& snapshot, std::vector<uint8_t>& out) {
         writer.U16(entity.stateFlags);
         writer.U8(entity.healthPct);
         writer.U8(entity.deltaMask);
+        writer.U32(entity.modelHash);
+        writer.U8(entity.type);
     }
 
     return out.size() - start;
@@ -62,6 +64,8 @@ bool DecodeSnapshot(const uint8_t* data, size_t size, Snapshot& out) {
         entity.stateFlags = reader.U16();
         entity.healthPct = reader.U8();
         entity.deltaMask = reader.U8();
+        entity.modelHash = reader.U32();
+        entity.type = reader.U8();
 
         if (reader.Failed()) {
             out.entities.clear();

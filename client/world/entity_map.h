@@ -1,0 +1,67 @@
+#pragma once
+//
+// Карта сетевых сущностей на локальные handle (§3.3, 2.6 клиентской спеки).
+//
+// Правила:
+//   - одна сущность = максимум один handle;
+//   - создаём только по снапшоту, модели грузим очередью;
+//   - handle пропал — запись помечается BROKEN, дубль не создаём;
+//   - чужие сущности двигаем скоростью/координатой, не даём им AI.
+//
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+#include "codec.h"
+#include "snapshot_ring.h"
+#include "types.h"
+
+namespace polygon {
+
+enum class EntityState : uint8_t {
+    Pending = 0,      ///< ждём загрузки модели
+    Active = 1,
+    Broken = 2,       ///< handle исчез, ждём пересоздания
+};
+
+struct LocalEntity {
+    gmp::EntityNetId netId;
+    EntityState state = EntityState::Pending;
+
+    int handle = 0;
+    int type = 0;              ///< gmp::EntityType
+    uint32_t modelHash = 0;
+
+    gmp::SnapshotRing ring;
+    float lastSeenSeconds = 0.f;
+};
+
+class EntityMap {
+public:
+    /// Применяет снапшот: создаёт новые, обновляет существующие, удаляет пропавшие.
+    void ApplySnapshot(const gmp::Snapshot& snapshot, float nowSeconds);
+
+    /// Двигает сущности по буферу (интерполяция), вызывается каждый кадр.
+    void Tick(float nowSeconds);
+
+    /// Удаляет все локальные сущности (при выходе из игры/реконнекте).
+    void Clear();
+
+    size_t Count() const { return entities_.size(); }
+    size_t ActiveCount() const;
+
+    /// Своя сущность: её не создаём, мы и есть этот игрок.
+    void SetSelf(uint64_t netId) { selfId_ = netId; }
+
+    /// Мировые координаты сущности (0, если нет handle).
+    bool GetPosition(uint64_t netId, gmp::Vec3& out) const;
+
+private:
+    bool EnsureSpawned(LocalEntity& entity);
+
+    uint64_t selfId_ = 0;
+    std::unordered_map<uint64_t, LocalEntity> entities_;
+    std::vector<uint64_t> order_;   ///< порядок для стабильного обхода
+};
+
+}  // namespace polygon

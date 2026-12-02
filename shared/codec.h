@@ -137,6 +137,8 @@ struct EntitySnapshot {
     uint16_t stateFlags = 0;
     uint8_t healthPct = 100;
     uint8_t deltaMask = 0xFF;   ///< 0xFF — полное состояние, иначе только изменённые поля
+    uint32_t modelHash = 0;     ///< модель для создания на клиенте
+    uint8_t type = 0;           ///< EntityType: 0 игрок, 1 пед, 2 машина, 3 объект
 };
 
 /// Снапшот: тик сервера + набор сущностей.

@@ -106,8 +106,23 @@ endif()
 option(BUILD_CLIENT "Build client ASI" OFF)
 
 if (BUILD_CLIENT)
+    # ASI-плагин: DLL с расширением .asi в папке игры
     add_library(polygon_client SHARED
         client/dllmain.cpp
+        client/shv_bridge.cpp
+        client/net/gns_client.cpp
+        client/world/entity_map.cpp
     )
-    target_link_libraries(polygon_client PRIVATE shared)
+
+    target_include_directories(polygon_client PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/client
+        ${CMAKE_CURRENT_SOURCE_DIR}/client/net
+        ${CMAKE_CURRENT_SOURCE_DIR}/client/world
+        ${CMAKE_CURRENT_SOURCE_DIR}/vendor/shv/inc
+    )
+
+    target_link_libraries(polygon_client PRIVATE shared GameNetworkingSockets::GameNetworkingSockets)
+    target_compile_definitions(polygon_client PRIVATE _CRT_SECURE_NO_WARNINGS)
+
+    set_target_properties(polygon_client PROPERTIES SUFFIX ".asi")
 endif()
