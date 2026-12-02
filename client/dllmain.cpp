@@ -159,6 +159,10 @@ void SuppressStoryMode() {
 }
 
 void KeepWorldSuppressed() {
+    // ESC открывает меню, но мир продолжает жить: в одиночной игре пауза
+    // останавливает и время, и синхронизацию
+    MISC::SET_GAME_PAUSED(false);
+
     VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
     VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
     VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
