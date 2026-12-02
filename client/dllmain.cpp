@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <unordered_map>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -35,6 +36,7 @@ constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
 constexpr uint16_t kServerInfo = 37;
+constexpr uint16_t kPlayerNames = 38;
 
 constexpr double kStateInterval = 0.05;   // 20 Гц
 
@@ -57,6 +59,7 @@ Vector3 g_spawn{};
 float g_spawnHeading = 0.f;
 bool g_hasSpawn = false;
 float g_spawnApplyUntil = 0.f;
+std::unordered_map<uint64_t, std::string> g_playerNames;
 int g_onlinePlayers = -1;
 int g_worldHour = -1;
 int g_worldMinute = 0;
@@ -205,6 +208,27 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
     gmp::ByteReader reader(payload.data(), payload.size());
     const uint16_t type = reader.U16();
 
+    if (type == kPlayerNames) {
+        const uint16_t count = reader.U16();
+        g_playerNames.clear();
+
+        for (uint16_t i = 0; i < count && !reader.Failed(); ++i) {
+            const uint64_t entityId = reader.U64();
+            const uint8_t length = reader.U8();
+
+            std::string name;
+            name.reserve(length);
+            for (uint8_t c = 0; c < length && !reader.Failed(); ++c) {
+                name.push_back(static_cast<char>(reader.U8()));
+            }
+
+            g_playerNames[entityId] = name;
+        }
+
+        Log("[клиент] имена игроков: %zu", g_playerNames.size());
+        return;
+    }
+
     if (type == kServerInfo) {
         g_onlinePlayers = static_cast<int>(reader.U16());
 
@@ -273,6 +297,39 @@ void ApplyWorldClock() {
 
     CLOCK::SET_CLOCK_TIME(g_worldHour, g_worldMinute, 0);
     NETWORK::NETWORK_OVERRIDE_CLOCK_TIME(g_worldHour, g_worldMinute, 0);
+}
+
+// Ники над головами: без них непонятно, кто есть кто.
+void DrawNameTags() {
+    if (!g_authenticated) return;
+
+    const auto players = g_entities.PlayerHandles();
+
+    for (const auto& entry : players) {
+        const uint64_t netId = entry.first;
+        const int handle = entry.second;
+
+        const auto nameIt = g_playerNames.find(netId);
+        if (nameIt == g_playerNames.end() || nameIt->second.empty()) continue;
+
+        const Vector3 position = ENTITY::GET_ENTITY_COORDS(handle, true);
+        float screenX = 0.f;
+        float screenY = 0.f;
+
+        if (!GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(position.x, position.y, position.z + 1.0f,
+                                                    &screenX, &screenY)) {
+            continue;
+        }
+
+        HUD::SET_TEXT_FONT(4);
+        HUD::SET_TEXT_SCALE(0.0f, 0.30f);
+        HUD::SET_TEXT_COLOUR(255, 255, 255, 220);
+        HUD::SET_TEXT_CENTRE(TRUE);
+        HUD::SET_TEXT_OUTLINE();
+        HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT("STRING");
+        HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(nameIt->second.c_str());
+        HUD::END_TEXT_COMMAND_DISPLAY_TEXT(screenX, screenY, 0);
+    }
 }
 
 static void scriptMain() {
@@ -347,6 +404,7 @@ static void scriptMain() {
         overlay.worldHour = g_worldHour;
         overlay.worldMinute = g_worldMinute;
         g_overlay.Draw(overlay);
+        DrawNameTags();
 
         // F7 — тестовый телепорт в зону заглушек (для проверки синхры)
         if (GetAsyncKeyState(VK_F7) & 0x8000) {

@@ -157,6 +157,23 @@ void EntityMap::Tick(float nowSeconds) {
     }
 }
 
+std::vector<std::pair<uint64_t, int>> EntityMap::PlayerHandles() const {
+    std::vector<std::pair<uint64_t, int>> result;
+
+    for (const auto& pair : entities_) {
+        const LocalEntity& entity = pair.second;
+
+        if (entity.netId.id == selfId_) continue;
+        if (entity.type != static_cast<int>(gmp::EntityType::PlayerPed)) continue;
+        if (entity.state != EntityState::Active || entity.handle == 0) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(entity.handle)) continue;
+
+        result.emplace_back(entity.netId.id, entity.handle);
+    }
+
+    return result;
+}
+
 void EntityMap::Clear() {
     for (auto& pair : entities_) {
         LocalEntity& entity = pair.second;

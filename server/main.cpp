@@ -39,6 +39,7 @@ namespace {
 /// Типы сообщений прикладного уровня (совпадают с PacketType из shared/protocol.h).
 constexpr uint16_t kHandshake = 1;
 constexpr uint16_t kServerInfo = 37;
+constexpr uint16_t kPlayerNames = 38;
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
@@ -155,7 +156,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.4.2", "0.4.2");
+    http.SetVersions("0.4.3", "0.4.3");
     http.SetStatusProvider([&connections]() {
         std::ostringstream json;
         json << "{\"players\":" << connections.Count() << "}";
@@ -302,6 +303,7 @@ int main(int /*argc*/, char** /*argv*/) {
 
         static double uptimeSeconds = 0.0;
         static double infoAccumulator = 0.0;
+        static double namesAccumulator = 0.0;
 
         const auto now = std::chrono::steady_clock::now();
         const double deltaSeconds = std::chrono::duration<double>(now - previous).count();
@@ -359,6 +361,35 @@ int main(int /*argc*/, char** /*argv*/) {
         const int totalMinutes = (startMinutes + elapsedMinutes) % 1440;
         const int worldHour = totalMinutes / 60;
         const int worldMinute = totalMinutes % 60;
+
+        // раз в 5 секунд раздаём имена игроков: по ним рисуются ники над головой
+        namesAccumulator += deltaSeconds;
+        if (namesAccumulator >= 5.0) {
+            namesAccumulator = 0.0;
+
+            std::vector<uint8_t> namesBuffer;
+            ByteWriter namesWriter(namesBuffer);
+            namesWriter.U16(kPlayerNames);
+            namesWriter.U16(static_cast<uint16_t>(connections.Count()));
+
+            for (const ClientSession* session : connections.All()) {
+                if (session->state != SessionState::Spawned) continue;
+
+                const auto entityIt = playerEntities.find(session->clientId);
+                if (entityIt == playerEntities.end()) continue;
+
+                namesWriter.U64(entityIt->second);
+                namesWriter.U8(static_cast<uint8_t>(session->displayName.size()));
+                for (const char ch : session->displayName) {
+                    namesWriter.U8(static_cast<uint8_t>(ch));
+                }
+            }
+
+            for (ClientSession* session : connections.All()) {
+                if (session->state != SessionState::Spawned) continue;
+                server.Send(session->connection, namesBuffer.data(), namesBuffer.size(), true);
+            }
+        }
 
         // раз в секунду сообщаем клиентам онлайн и время суток (для HUD)
         infoAccumulator += deltaSeconds;

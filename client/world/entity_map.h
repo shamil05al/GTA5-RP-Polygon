@@ -56,6 +56,9 @@ public:
     /// Мировые координаты сущности (0, если нет handle).
     bool GetPosition(uint64_t netId, gmp::Vec3& out) const;
 
+    /// Живые педы-игроки (кроме себя): id сущности и её handle.
+    std::vector<std::pair<uint64_t, int>> PlayerHandles() const;
+
 private:
     bool EnsureSpawned(LocalEntity& entity);
 
