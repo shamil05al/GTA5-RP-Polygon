@@ -10,6 +10,14 @@
     "interestHz": 5,
     "interpDelayMs": 120
   },
+  "world": {
+    "spawnX": 205.0,
+    "spawnY": -800.0,
+    "spawnZ": 30.0,
+    "spawnHeading": 0.0,
+    "hour": 12,
+    "minute": 0
+  },
   "interest": {
     "enterRadius": 400.0,
     "exitRadius": 450.0,

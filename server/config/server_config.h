@@ -30,6 +30,16 @@ struct InterestConfigFile {
     size_t maxKnownPerClient = 2048;
 };
 
+/// Мир: общая точка появления и время суток.
+struct WorldConfig {
+    float spawnX = 205.f;        ///< парковка у Легиона
+    float spawnY = -800.f;
+    float spawnZ = 30.f;
+    float spawnHeading = 0.f;
+    int hour = 12;               ///< единое время для всех клиентов
+    int minute = 0;
+};
+
 struct AuthConfig {
     /// Секрет для проверки тикетов от веб-бэкенда. Если пуст — dev-режим (без проверки).
     std::string ticketSecret;
@@ -46,6 +56,7 @@ struct ServerConfig {
     NetworkConfig network;
     SyncConfig sync;
     InterestConfigFile interest;
+    WorldConfig world;
     OwnershipConfig ownership;
     AuthConfig auth;
     RateLimitConfig rateLimits;

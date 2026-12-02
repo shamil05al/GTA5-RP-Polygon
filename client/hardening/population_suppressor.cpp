@@ -1,0 +1,18 @@
+#include "population_suppressor.h"
+
+#include "natives.h"
+
+namespace polygon {
+
+void PopulationSuppressor::Tick() const {
+    VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
+    VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
+    VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
+
+    PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
+    PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(0.f, 0.f);
+
+    MISC::FORCE_GAME_STATE_PLAYING();
+}
+
+}  // namespace polygon

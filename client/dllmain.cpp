@@ -19,6 +19,10 @@
 #include "codec.h"
 #include "gns_client.h"
 #include "entity_map.h"
+#include "hardening/pause_controller.h"
+#include "hardening/population_suppressor.h"
+#include "ui/debug_overlay.h"
+#include "world/spawn_queue.h"
 #include "shv_bridge.h"
 
 namespace {
@@ -44,6 +48,10 @@ uint32_t g_tick = 0;
 
 std::string g_serverHost = "127.0.0.1";
 uint16_t g_serverPort = 4499;
+polygon::PauseController g_pauseController;
+polygon::PopulationSuppressor g_suppressor;
+polygon::SpawnQueue g_spawnQueue;
+polygon::DebugOverlay g_overlay;
 std::string g_playerName = "Player";
 Vector3 g_spawn{};
 float g_spawnHeading = 0.f;
@@ -168,22 +176,6 @@ void SuppressStoryMode() {
     Log("[клиент] одиночный режим подавлен");
 }
 
-void KeepWorldSuppressed() {
-    // Пауза в сюжетном режиме останавливает и время, и синхронизацию.
-    // Важно: когда игра на паузе, скрипт тоже не тикает, поэтому одного
-    // SET_GAME_PAUSED(false) мало — не даём меню паузы открыться вообще.
-    PAD::DISABLE_CONTROL_ACTION(0, 199, true);   // INPUT_FRONTEND_PAUSE_ALTERNATE
-    PAD::DISABLE_CONTROL_ACTION(0, 200, true);   // INPUT_FRONTEND_PAUSE
-    MISC::SET_GAME_PAUSED(false);
-
-    VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
-    VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
-    VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
-    PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(0.f);
-    PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(0.f, 0.f);
-    MISC::FORCE_GAME_STATE_PLAYING();
-}
-
 void SendMyState() {
     const Ped player = PLAYER::PLAYER_PED_ID();
     if (player == 0) return;
@@ -235,12 +227,16 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
         // сервер присылает общую точку появления
         if (status == 0 && !reader.Failed()) {
-            g_spawn.x = reader.Float();
-            g_spawn.y = reader.Float();
-            g_spawn.z = reader.Float();
-            g_spawnHeading = reader.Float();
-            g_hasSpawn = !reader.Failed();
-            g_spawnApplyUntil = static_cast<float>(NowSeconds()) + 8.f;
+            gmp::Vec3 spawnPoint;
+            spawnPoint.x = reader.Float();
+            spawnPoint.y = reader.Float();
+            spawnPoint.z = reader.Float();
+            const float spawnHeading = reader.Float();
+
+            if (!reader.Failed()) {
+                g_spawnQueue.SetSpawn(spawnPoint, spawnHeading, static_cast<float>(NowSeconds()));
+                Log("[клиент] точка появления: %.1f %.1f %.1f", spawnPoint.x, spawnPoint.y, spawnPoint.z);
+            }
         }
 
         g_authenticated = status == 0;
@@ -270,58 +266,13 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 }  // namespace
 
 // Состояние нашего сервера в углу экрана: видно, что клиент жив и видит сервер.
-// Ставим игрока в общую точку появления. Первые секунды после входа
-// повторяем — игра успевает вернуть персонажа на сюжетную позицию.
 // Единое время суток: без этого у каждого игрока свой цикл дня и ночи.
-void ApplyWorldTime() {
+// Единое время суток от сервера: у каждого игрока иначе свой цикл дня и ночи.
+void ApplyWorldClock() {
     if (!g_hasWorldTime) return;
 
     CLOCK::SET_CLOCK_TIME(g_worldHour, g_worldMinute, 0);
     NETWORK::NETWORK_OVERRIDE_CLOCK_TIME(g_worldHour, g_worldMinute, 0);
-}
-void ApplySpawnPoint() {
-    if (!g_hasSpawn) return;
-
-    const float now = static_cast<float>(NowSeconds());
-    if (now > g_spawnApplyUntil) return;
-
-    const Ped player = PLAYER::PLAYER_PED_ID();
-    if (player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) return;
-
-    const Vector3 position = ENTITY::GET_ENTITY_COORDS(player, true);
-    const float dx = position.x - g_spawn.x;
-    const float dy = position.y - g_spawn.y;
-    const float dz = position.z - g_spawn.z;
-
-    if (dx * dx + dy * dy + dz * dz < 4.f) return;   // уже на месте
-
-    if (ENTITY::IS_ENTITY_A_PED(player)) {
-        PED::SET_PED_COORDS_KEEP_VEHICLE(player, g_spawn.x, g_spawn.y, g_spawn.z);
-    } else {
-        ENTITY::SET_ENTITY_COORDS(player, g_spawn.x, g_spawn.y, g_spawn.z, false, false, false, true);
-    }
-
-    ENTITY::SET_ENTITY_HEADING(player, g_spawnHeading);
-}
-void DrawServerHud() {
-    if (!g_authenticated) return;
-
-    char line[128];
-    if (g_onlinePlayers < 0) {
-        std::snprintf(line, sizeof(line), "Polygon RP  |  подключено");
-    } else {
-        std::snprintf(line, sizeof(line), "Polygon RP  |  онлайн %d", g_onlinePlayers);
-    }
-
-    HUD::SET_TEXT_FONT(4);
-    HUD::SET_TEXT_SCALE(0.0f, 0.32f);
-    HUD::SET_TEXT_COLOUR(255, 255, 255, 215);
-    HUD::SET_TEXT_RIGHT_JUSTIFY(TRUE);
-    HUD::SET_TEXT_WRAP(0.0f, 0.985f);
-    HUD::SET_TEXT_OUTLINE();
-    HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT("STRING");
-    HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(line);
-    HUD::END_TEXT_COMMAND_DISPLAY_TEXT(0.985f, 0.012f, 0);
 }
 
 static void scriptMain() {
@@ -385,10 +336,17 @@ static void scriptMain() {
             }
         }
 
-        KeepWorldSuppressed();
-        ApplyWorldTime();
-        ApplySpawnPoint();
-        DrawServerHud();
+        g_suppressor.Tick();
+        g_pauseController.Tick();
+        ApplyWorldClock();
+        g_spawnQueue.Tick(now);
+
+        polygon::OverlayData overlay;
+        overlay.authenticated = g_authenticated;
+        overlay.onlinePlayers = g_onlinePlayers;
+        overlay.worldHour = g_worldHour;
+        overlay.worldMinute = g_worldMinute;
+        g_overlay.Draw(overlay);
 
         // F7 — тестовый телепорт в зону заглушек (для проверки синхры)
         if (GetAsyncKeyState(VK_F7) & 0x8000) {

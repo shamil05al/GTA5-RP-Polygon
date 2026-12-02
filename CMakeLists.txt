@@ -113,12 +113,18 @@ if (BUILD_CLIENT)
         client/shv_bridge.cpp
         client/net/gns_client.cpp
         client/world/entity_map.cpp
+        client/world/spawn_queue.cpp
+        client/hardening/pause_controller.cpp
+        client/hardening/population_suppressor.cpp
+        client/ui/debug_overlay.cpp
     )
 
     target_include_directories(polygon_client PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/client
         ${CMAKE_CURRENT_SOURCE_DIR}/client/net
         ${CMAKE_CURRENT_SOURCE_DIR}/client/world
+        ${CMAKE_CURRENT_SOURCE_DIR}/client/hardening
+        ${CMAKE_CURRENT_SOURCE_DIR}/client/ui
         ${CMAKE_CURRENT_SOURCE_DIR}/vendor/shv/inc
     )
 

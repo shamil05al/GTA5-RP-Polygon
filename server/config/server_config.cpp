@@ -37,6 +37,16 @@ ServerConfig ServerConfig::Load(const std::string& path) {
         config.sync.interpDelayMs = sync.value("interpDelayMs", config.sync.interpDelayMs);
     }
 
+    if (json.contains("world")) {
+        const auto& world = json["world"];
+        config.world.spawnX = world.value("spawnX", config.world.spawnX);
+        config.world.spawnY = world.value("spawnY", config.world.spawnY);
+        config.world.spawnZ = world.value("spawnZ", config.world.spawnZ);
+        config.world.spawnHeading = world.value("spawnHeading", config.world.spawnHeading);
+        config.world.hour = world.value("hour", config.world.hour);
+        config.world.minute = world.value("minute", config.world.minute);
+    }
+
     if (json.contains("interest")) {
         const auto& interest = json["interest"];
         config.interest.enterRadius = interest.value("enterRadius", config.interest.enterRadius);
