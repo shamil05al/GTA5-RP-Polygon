@@ -226,9 +226,6 @@ void SpawnStubPopulation(EntityRegistry& registry, uint32_t tick) {
     // Модели: sultan, police, a_m_y_skater_01 (проверенные joaat-хеши).
     // Z = 31.0 — уровень асфальта парковки; на 30.0 машины утопали в бетоне.
     const Stub stubs[] = {
-        {EntityType::Vehicle, 970598228u, 198.0f, -795.0f, 31.0f, 90.0f},
-        {EntityType::Vehicle, 970598228u, 210.0f, -795.0f, 31.0f, 90.0f},
-        {EntityType::Vehicle, 2046537925u, 222.0f, -795.0f, 31.0f, 90.0f},
         {EntityType::Ped, 3251894647u, 203.0f, -805.0f, 30.2f, 0.0f},
         {EntityType::Ped, 3251894647u, 212.0f, -808.0f, 30.2f, 120.0f},
         {EntityType::Ped, 3251894647u, 221.0f, -804.0f, 30.2f, 240.0f},
@@ -364,7 +361,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.31", "0.9.31");
+    http.SetVersions("0.9.32", "0.9.32");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -496,13 +493,6 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 interest.SetPosition(session->clientId, session->position, session->dimension);
 
-                // Для проверки синхры: одна машина рядом с игроком, чтобы он её сразу увидел
-                {
-                    const Vec3 near(session->position.x + 4.f, session->position.y, session->position.z);
-                    registry.Create(EntityType::Vehicle, 970598228u, near, 0.f, 0,
-                                    AuthorityMode::StaticFrozen, tick);
-                    Log("тестовая машина рядом с %s", session->displayName.c_str());
-                }
 
                 // ответ клиенту: статус + id его сущности (чтобы не создавал дубль себя)
                 {
