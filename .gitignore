@@ -1,0 +1,25 @@
+# не собирать и не переносить
+build/
+out/
+.vs/
+*.user
+*.suo
+
+# зависимости, которые ставятся скриптом
+vcpkg_installed/
+downloads/
+
+# логи и временные файлы
+*.log
+toolchain-install.log
+
+# сторонние SDK кладём в vendor, но не коммитим большие бинарники
+vendor/**/*.dll
+vendor/**/*.lib
+
+# IDE
+.vscode/
+.idea/
+
+# ����������� git (�� ����� �������)
+.tools/

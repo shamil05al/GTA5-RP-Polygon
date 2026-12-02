@@ -1,0 +1,32 @@
+# Нормализация переводов строк
+* text=auto eol=lf
+
+# C++ и заголовки
+*.h    text eol=lf
+*.hpp  text eol=lf
+*.cpp  text eol=lf
+*.cc   text eol=lf
+
+# CMake
+CMakeLists.txt text eol=lf
+*.cmake        text eol=lf
+
+# Скрипты Windows — CRLF обязателен
+*.ps1  text eol=crlf
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# Документация
+*.md   text eol=lf
+*.json text eol=lf
+
+# Бинарные файлы — не трогать
+*.dll  binary
+*.lib  binary
+*.exe  binary
+*.pdb  binary
+*.asi  binary
+*.zip  binary
+*.png  binary
+*.jpg  binary
+*.ico  binary

@@ -1,0 +1,15 @@
+{
+  "name": "gta5-custom-mp",
+  "version-string": "0.1.0",
+  "description": "GTA V custom multiplayer: server-authoritative OneSync emulation",
+  "dependencies": [
+    "gamenetworkingsockets",
+    "catch2",
+    "spdlog",
+    "nlohmann-json",
+    "prometheus-cpp",
+    "lz4"
+  ],
+  "builtin-baseline": "2024.09.30",
+  "overrides": []
+}
