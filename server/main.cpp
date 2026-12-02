@@ -359,7 +359,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.19", "0.9.19");
+    http.SetVersions("0.9.20", "0.9.20");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -721,6 +721,25 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 NetEntity* vehicle = registry.Find(vehicleId);
                 if (vehicle == nullptr || vehicle->type != EntityType::Vehicle) continue;
+
+                // Владение переходит к тому, кто реально сидит в машине:
+                // прежний владелец мог выйти, и его VehicleId уже не совпадает
+                bool ownerInside = false;
+
+                if (vehicle->ownerClientId != 0) {
+                    for (ClientSession* other : connections.All()) {
+                        if (other->clientId != vehicle->ownerClientId) continue;
+                        if (other->vehicleEntityId == vehicleId) ownerInside = true;
+                        break;
+                    }
+                }
+
+                if (vehicle->ownerClientId != 0 && !ownerInside) {
+                    Log("машина %llu: владелец сменён (%u → %u)",
+                        static_cast<unsigned long long>(vehicleId), vehicle->ownerClientId,
+                        session->clientId);
+                    vehicle->ownerClientId = 0;
+                }
 
                 // первый, кто сел, становится владельцем; чужую машину не отбираем
                 if (vehicle->ownerClientId == 0) {

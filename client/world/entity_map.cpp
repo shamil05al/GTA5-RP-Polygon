@@ -220,7 +220,19 @@ void EntityMap::Tick(float nowSeconds) {
                 }
 
                 ENTITY::SET_ENTITY_VELOCITY(entity.handle, vx, vy, vz);
-                ENTITY::SET_ENTITY_HEADING(entity.handle, state.heading);
+
+                // Плавный доворот: резкая установка heading выглядит «топорно»
+                const float currentHeading = ENTITY::GET_ENTITY_HEADING(entity.handle);
+                float delta = state.heading - currentHeading;
+
+                while (delta > 180.f) delta -= 360.f;
+                while (delta < -180.f) delta += 360.f;
+
+                const float maxTurnPerFrame = 6.f;   // градусов за кадр
+                if (delta > maxTurnPerFrame) delta = maxTurnPerFrame;
+                if (delta < -maxTurnPerFrame) delta = -maxTurnPerFrame;
+
+                ENTITY::SET_ENTITY_HEADING(entity.handle, currentHeading + delta);
             }
         } else {
             // ANIMATION_STATE бит 4: игрок в машине. Сажаем педа внутрь,
