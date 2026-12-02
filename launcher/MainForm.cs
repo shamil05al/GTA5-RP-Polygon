@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
@@ -11,12 +12,22 @@ using System.Windows.Forms;
 namespace PolygonLauncher
 {
     /// <summary>
-    /// Лаунчер: раскладывает клиент, проверяет версии, обновляет себя и запускает игру.
+    /// Лаунчер в стиле брендированных лаунчеров (как у крупных RP-проектов):
+    /// слева меню, справа экран с баннером сервера и кнопкой «Играть».
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.2.0";
-        private const string ClientAsi = "polygon_client.asi";
+        private const string LauncherVersion = "0.3.0";
+
+        private static readonly Color Bg = Color.FromArgb(11, 13, 18);
+        private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
+        private static readonly Color CardBg = Color.FromArgb(22, 26, 36);
+        private static readonly Color Accent = Color.FromArgb(245, 158, 11);
+        private static readonly Color Muted = Color.FromArgb(148, 163, 184);
+        private static readonly Color Dim = Color.FromArgb(100, 116, 139);
+        private static readonly Color Good = Color.FromArgb(34, 197, 94);
+        private static readonly Color Warn = Color.FromArgb(245, 158, 11);
+        private static readonly Color Bad = Color.FromArgb(239, 68, 68);
 
         private static readonly string[] ClientFiles =
         {
@@ -29,155 +40,374 @@ namespace PolygonLauncher
             "libssl-3-x64.dll",
         };
 
-        private readonly TextBox _gamePath = new TextBox();
-        private readonly TextBox _playerName = new TextBox();
-        private readonly Label _status = new Label();
-        private readonly Label _clientStatus = new Label();
-        private readonly Label _version = new Label();
-        private readonly Button _playButton = new Button();
-        private readonly Button _updateButton = new Button();
-
-        // адрес сервера скрыт из интерфейса и берётся из launcher.ini
+        // скрытые настройки соединения
         private string _serverIp = "192.168.200.200";
         private int _serverPort = 4499;
         private int _httpPort = 4567;
 
-        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        private readonly DarkTextBox _gamePath = new DarkTextBox();
+        private readonly DarkTextBox _playerName = new DarkTextBox();
+        private readonly Label _clientStatus = new Label();
+        private readonly Label _serverStatus = new Label();
+        private readonly Label _heroStatus = new Label();
+        private readonly Label _versionLabel = new Label();
+        private readonly Label _log = new Label();
+        private readonly RoundButton _updateButton = new RoundButton();
+
+        private readonly Panel _pageHome = new Panel();
+        private readonly Panel _pageUpdates = new Panel();
+        private readonly Panel _pageSettings = new Panel();
+        private readonly RoundButton _navHome = new RoundButton();
+        private readonly RoundButton _navUpdates = new RoundButton();
+        private readonly RoundButton _navSettings = new RoundButton();
+
+        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
 
         public MainForm()
         {
             Text = "Polygon RP";
-            Width = 640;
-            Height = 460;
-            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(980, 620);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            BackColor = Color.FromArgb(15, 17, 23);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Bg;
             ForeColor = Color.FromArgb(241, 245, 249);
             Font = new Font("Segoe UI", 10f);
+            DoubleBuffered = true;
 
-            BuildUi();
+            BuildSidebar();
+            BuildPages();
+
             LoadSettings();
+            ShowPage(_pageHome, _navHome);
             RefreshClientStatus();
             _ = CheckServerAsync();
         }
 
-        private void BuildUi()
+        // ------------------------------------------------------------- сайдбар
+
+        private void BuildSidebar()
         {
-            var title = new Label
+            var sidebar = new Panel { BackColor = SidebarBg, Dock = DockStyle.Left, Width = 220 };
+            Controls.Add(sidebar);
+
+            var logo = new Label
             {
-                Text = "Polygon RP",
-                Font = new Font("Segoe UI", 20f, FontStyle.Bold),
+                Text = "P",
+                Font = new Font("Segoe UI", 16f, FontStyle.Bold),
+                ForeColor = Bg,
+                BackColor = Accent,
+                TextAlign = ContentAlignment.MiddleCenter,
+            };
+            logo.SetBounds(22, 24, 40, 40);
+            sidebar.Controls.Add(logo);
+
+            sidebar.Controls.Add(new Label
+            {
+                Text = "Polygon",
+                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(241, 245, 249),
+                AutoSize = true,
+                Location = new Point(72, 26),
+            });
+
+            sidebar.Controls.Add(new Label
+            {
+                Text = "RP",
+                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                ForeColor = Accent,
+                AutoSize = true,
+                Location = new Point(72, 47),
+            });
+
+            StyleNav(_navHome, "Игра", 110);
+            StyleNav(_navUpdates, "Обновления", 158);
+            StyleNav(_navSettings, "Настройки", 206);
+
+            _navHome.Click += (_, _) => ShowPage(_pageHome, _navHome);
+            _navUpdates.Click += (_, _) => ShowPage(_pageUpdates, _navUpdates);
+            _navSettings.Click += (_, _) => ShowPage(_pageSettings, _navSettings);
+
+            sidebar.Controls.Add(_navHome);
+            sidebar.Controls.Add(_navUpdates);
+            sidebar.Controls.Add(_navSettings);
+
+            _versionLabel.Text = "версия " + LauncherVersion;
+            _versionLabel.ForeColor = Dim;
+            _versionLabel.SetBounds(22, 560, 180, 20);
+            sidebar.Controls.Add(_versionLabel);
+
+            _serverStatus.Text = "●  проверяю сервер…";
+            _serverStatus.ForeColor = Dim;
+            _serverStatus.SetBounds(18, 520, 190, 20);
+            sidebar.Controls.Add(_serverStatus);
+        }
+
+        private void StyleNav(RoundButton button, string text, int top)
+        {
+            button.Text = text;
+            button.SetBounds(14, top, 192, 40);
+            button.NormalColor = SidebarBg;
+            button.HoverColor = Color.FromArgb(26, 30, 40);
+            button.PressedColor = Color.FromArgb(30, 35, 47);
+            button.BorderColor = SidebarBg;
+            button.ForeColor = Muted;
+        }
+
+        private void ShowPage(Panel page, RoundButton navButton)
+        {
+            foreach (var candidate in new[] { _pageHome, _pageUpdates, _pageSettings })
+                candidate.Visible = ReferenceEquals(candidate, page);
+
+            foreach (var nav in new[] { _navHome, _navUpdates, _navSettings })
+            {
+                var active = ReferenceEquals(nav, navButton);
+                nav.ForeColor = active ? Accent : Muted;
+                nav.NormalColor = active ? Color.FromArgb(30, 35, 47) : SidebarBg;
+            }
+        }
+
+        // -------------------------------------------------------------- страницы
+
+        private void BuildPages()
+        {
+            foreach (var page in new[] { _pageHome, _pageUpdates, _pageSettings })
+            {
+                // явные границы: Dock=Fill заезжал под сайдбар
+                page.SetBounds(220, 0, 760, 620);
+                page.BackColor = Bg;
+                Controls.Add(page);
+            }
+
+            BuildHome();
+            BuildUpdates();
+            BuildSettings();
+        }
+
+        private void BuildHome()
+        {
+            var hero = new HeroPanel
+            {
+                Location = new Point(28, 24),
+                Size = new Size(430, 250),
+            };
+            _pageHome.Controls.Add(hero);
+
+            hero.Controls.Add(new Label
+            {
+                Text = "P O L Y G O N   R P",
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(245, 158, 11),
-                Left = 24,
-                Top = 18,
                 AutoSize = true,
-            };
+                BackColor = Color.Transparent,
+                Location = new Point(28, 26),
+            });
 
-            var subtitle = new Label
+            hero.Controls.Add(new Label
             {
-                Text = "свой сервер · своя синхронизация",
-                ForeColor = Color.FromArgb(148, 163, 184),
-                Left = 26,
-                Top = 58,
+                Text = "Сервер запущен",
+                Font = new Font("Segoe UI", 20f, FontStyle.Bold),
+                ForeColor = Color.White,
                 AutoSize = true,
+                BackColor = Color.Transparent,
+                Location = new Point(26, 52),
+            });
+
+            _heroStatus.Text = "●  подключение…";
+            _heroStatus.Font = new Font("Segoe UI", 10f);
+            _heroStatus.ForeColor = Color.FromArgb(226, 232, 240);
+            _heroStatus.BackColor = Color.Transparent;
+            _heroStatus.AutoSize = true;
+            _heroStatus.Location = new Point(30, 108);
+            hero.Controls.Add(_heroStatus);
+
+            var play = new RoundButton
+            {
+                Text = "ИГРАТЬ",
+                Bold = true,
+                NormalColor = Accent,
+                HoverColor = Color.FromArgb(217, 119, 6),
+                PressedColor = Color.FromArgb(180, 98, 5),
+                ForeColor = Color.FromArgb(20, 22, 28),
+                BorderColor = Color.Transparent,
+                Radius = 12,
             };
+            play.SetBounds(28, 160, 240, 56);
+            play.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
+            play.Click += (_, _) => Play();
+            hero.Controls.Add(play);
 
-            _version.Text = "лаунчер " + LauncherVersion;
-            _version.SetBounds(420, 24, 190, 22);
-            _version.TextAlign = ContentAlignment.MiddleRight;
-            _version.ForeColor = Color.FromArgb(100, 116, 139);
+            // карточка персонажа
+            var characterCard = new CardPanel { Location = new Point(472, 24), Size = new Size(268, 250) };
+            _pageHome.Controls.Add(characterCard);
 
-            Controls.Add(title);
-            Controls.Add(subtitle);
-            Controls.Add(_version);
+            characterCard.Controls.Add(new Label
+            {
+                Text = "ПЕРСОНАЖ",
+                ForeColor = Dim,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(20, 18),
+            });
 
-            AddRow("Папка с игрой", _gamePath, 100, 250);
-            AddButton("Обзор…", 24 + 130 + 250 + 8, 100, 88, ChooseFolder);
+            var nameField = new FieldPanel { Location = new Point(20, 46), Size = new Size(228, 40) };
+            characterCard.Controls.Add(nameField);
+            _playerName.SetBounds(12, 11, 204, 22);
+            nameField.Controls.Add(_playerName);
 
-            AddRow("Ник", _playerName, 148, 240);
+            characterCard.Controls.Add(new Label
+            {
+                Text = "Этот ник увидят другие игроки",
+                ForeColor = Dim,
+                AutoSize = false,
+                Size = new Size(228, 34),
+                Location = new Point(20, 94),
+            });
 
-            _clientStatus.SetBounds(26, 196, 560, 22);
-            _clientStatus.ForeColor = Color.FromArgb(148, 163, 184);
-            Controls.Add(_clientStatus);
+            _clientStatus.SetBounds(20, 140, 228, 44);
+            _clientStatus.ForeColor = Muted;
+            characterCard.Controls.Add(_clientStatus);
 
-            var checkClientButton = MakeButton("Проверить клиент", 26, 226, 170);
-            checkClientButton.Click += (_, _) => CheckClient();
-            Controls.Add(checkClientButton);
+            // новости
+            var newsCard = new CardPanel { Location = new Point(28, 290), Size = new Size(712, 200) };
+            _pageHome.Controls.Add(newsCard);
 
-            var installButton = MakeButton("Установить клиент", 206, 226, 170);
-            installButton.Click += (_, _) => InstallClient();
-            Controls.Add(installButton);
+            newsCard.Controls.Add(new Label
+            {
+                Text = "НОВОСТИ",
+                ForeColor = Dim,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(20, 18),
+            });
+
+            newsCard.Controls.Add(new Label
+            {
+                Text = "Сервер работает на собственном ядре синхронизации.\r\n\r\n" +
+                       "· Свой клиент без сторонних модов\r\n" +
+                       "· Трафик и педы приходят с сервера\r\n" +
+                       "· Повреждения машин одинаковы у всех",
+                ForeColor = Color.FromArgb(226, 232, 240),
+                AutoSize = false,
+                Size = new Size(660, 140),
+                Location = new Point(20, 48),
+            });
+
+            // нижняя полоса со статусом
+            _log.SetBounds(30, 500, 920, 40);
+            _log.ForeColor = Muted;
+            _pageHome.Controls.Add(_log);
+        }
+
+        private void BuildUpdates()
+        {
+            var card = new CardPanel { Location = new Point(28, 24), Size = new Size(924, 300) };
+            _pageUpdates.Controls.Add(card);
+
+            card.Controls.Add(new Label
+            {
+                Text = "ОБНОВЛЕНИЯ",
+                ForeColor = Dim,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(24, 20),
+            });
+
+            var info = new Label
+            {
+                Text = $"Установлено: лаунчер {LauncherVersion}\r\n\r\n" +
+                       "Лаунчер проверит версию на сервере и обновит себя и клиент.",
+                ForeColor = Color.FromArgb(226, 232, 240),
+                AutoSize = false,
+                Size = new Size(600, 80),
+                Location = new Point(24, 50),
+            };
+            card.Controls.Add(info);
+
+            var check = new RoundButton { Text = "Проверить обновления" };
+            check.SetBounds(24, 148, 200, 40);
+            check.Click += async (_, _) => await UpdateLauncherAsync();
+            card.Controls.Add(check);
 
             _updateButton.Text = "Обновить лаунчер";
-            _updateButton.SetBounds(386, 226, 170, 34);
-            StyleButton(_updateButton);
+            _updateButton.SetBounds(236, 148, 190, 40);
             _updateButton.Click += async (_, _) => await UpdateLauncherAsync();
-            Controls.Add(_updateButton);
+            card.Controls.Add(_updateButton);
 
-            _playButton.Text = "ИГРАТЬ";
-            _playButton.SetBounds(26, 275, 530, 42);
-            _playButton.BackColor = Color.FromArgb(245, 158, 11);
-            _playButton.ForeColor = Color.FromArgb(15, 17, 23);
-            _playButton.FlatStyle = FlatStyle.Flat;
-            _playButton.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
-            _playButton.Click += (_, _) => Play();
-            Controls.Add(_playButton);
+            var install = new RoundButton { Text = "Переустановить клиент" };
+            install.SetBounds(438, 148, 210, 40);
+            install.Click += (_, _) => InstallClient();
+            card.Controls.Add(install);
 
-            _status.SetBounds(26, 330, 570, 60);
-            _status.ForeColor = Color.FromArgb(148, 163, 184);
-            Controls.Add(_status);
-        }
-
-        private void AddRow(string caption, TextBox box, int top, int width)
-        {
-            var label = new Label
+            var paths = new Label
             {
-                Text = caption,
-                Left = 26,
-                Top = top + 4,
-                Width = 120,
-                ForeColor = Color.FromArgb(148, 163, 184),
+                Text = "Клиент лежит в папке payload рядом с лаунчером.",
+                ForeColor = Dim,
+                AutoSize = true,
+                Location = new Point(24, 210),
             };
-
-            box.SetBounds(24 + 130, top, width, 26);
-            box.BackColor = Color.FromArgb(26, 29, 39);
-            box.ForeColor = Color.FromArgb(241, 245, 249);
-            box.BorderStyle = BorderStyle.FixedSingle;
-
-            Controls.Add(label);
-            Controls.Add(box);
+            card.Controls.Add(paths);
         }
 
-        private static Button MakeButton(string text, int left, int top, int width)
+        private void BuildSettings()
         {
-            var button = new Button { Text = text };
-            button.SetBounds(left, top, width, 34);
-            StyleButton(button);
-            return button;
+            var card = new CardPanel { Location = new Point(28, 24), Size = new Size(924, 260) };
+            _pageSettings.Controls.Add(card);
+
+            card.Controls.Add(new Label
+            {
+                Text = "ПАПКА С ИГРОЙ",
+                ForeColor = Dim,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(24, 20),
+            });
+
+            var pathField = new FieldPanel { Location = new Point(24, 48), Size = new Size(600, 42) };
+            card.Controls.Add(pathField);
+
+            _gamePath.SetBounds(12, 12, 576, 22);
+            pathField.Controls.Add(_gamePath);
+            _gamePath.DoubleClick += (_, _) => ChooseFolder();
+            _gamePath.TextChanged += (_, _) => RefreshClientStatus();
+
+            var browse = new RoundButton { Text = "Обзор…" };
+            browse.SetBounds(640, 48, 130, 42);
+            browse.Click += (_, _) => ChooseFolder();
+            card.Controls.Add(browse);
+
+            var find = new RoundButton { Text = "Найти игру" };
+            find.SetBounds(782, 48, 130, 42);
+            find.Click += (_, _) => AutoDetectGame();
+            card.Controls.Add(find);
+
+            var save = new RoundButton { Text = "Сохранить настройки" };
+            save.SetBounds(24, 120, 220, 40);
+            save.Click += (_, _) =>
+            {
+                SaveSettings();
+                RefreshClientStatus();
+                _log.Text = "Настройки сохранены.";
+            };
+            card.Controls.Add(save);
+
+            card.Controls.Add(new Label
+            {
+                Text = "Адрес сервера настраивается в launcher.ini рядом с лаунчером.",
+                ForeColor = Dim,
+                AutoSize = true,
+                Location = new Point(24, 180),
+            });
         }
 
-        private static void StyleButton(Button button)
-        {
-            button.BackColor = Color.FromArgb(38, 43, 56);
-            button.ForeColor = Color.FromArgb(241, 245, 249);
-            button.FlatStyle = FlatStyle.Flat;
-        }
-
-        private void AddButton(string text, int left, int top, int width, Action action)
-        {
-            var button = MakeButton(text, left, top, width);
-            button.Height = 26;
-            button.Click += (_, _) => action();
-            Controls.Add(button);
-        }
-
-        // ------------------------------------------------------------ настройки
+        // -------------------------------------------------------------- настройки
 
         private static string SettingsPath =>
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "launcher.ini");
 
         private string PayloadDir => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "payload");
+
+        private string GameDir => _gamePath.Text.Trim();
 
         private void LoadSettings()
         {
@@ -204,9 +434,7 @@ namespace PolygonLauncher
             }
 
             _gamePath.Text = gamePath;
-
             if (_playerName.Text.Length == 0) _playerName.Text = Environment.UserName;
-
             if (!File.Exists(SettingsPath)) SaveSettings();
         }
 
@@ -214,7 +442,7 @@ namespace PolygonLauncher
         {
             File.WriteAllLines(SettingsPath, new[]
             {
-                "GamePath=" + _gamePath.Text.Trim(),
+                "GamePath=" + GameDir,
                 "ServerIp=" + _serverIp,
                 "ServerPort=" + _serverPort,
                 "HttpPort=" + _httpPort,
@@ -222,19 +450,97 @@ namespace PolygonLauncher
             });
         }
 
-        private string GameDir => _gamePath.Text.Trim();
-
-        // -------------------------------------------------------------- клиент
+        // ------------------------------------------------------------ папка игры
 
         private void ChooseFolder()
         {
-            using var dialog = new FolderBrowserDialog { Description = "Папка с GTA5.exe" };
-            if (dialog.ShowDialog() != DialogResult.OK) return;
+            try
+            {
+                using var dialog = new FolderBrowserDialog
+                {
+                    Description = "Выбери папку, где лежит GTA5.exe",
+                    UseDescriptionForTitle = true,
+                    ShowNewFolderButton = false,
+                };
 
-            _gamePath.Text = dialog.SelectedPath;
-            SaveSettings();
-            RefreshClientStatus();
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+                _gamePath.Text = dialog.SelectedPath;
+                SaveSettings();
+                RefreshClientStatus();
+
+                _log.Text = File.Exists(Path.Combine(GameDir, "GTA5.exe"))
+                    ? "Папка игры выбрана: GTA5.exe найден."
+                    : "В этой папке нет GTA5.exe.";
+            }
+            catch (Exception error)
+            {
+                MessageBox.Show(this, "Не удалось открыть выбор папки:\n" + error.Message,
+                    "Polygon RP", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
+
+        private void AutoDetectGame()
+        {
+            foreach (var candidate in new[]
+                     {
+                         @"D:\Games\Grand Theft Auto V Legacy",
+                         @"C:\Games\Grand Theft Auto V Legacy",
+                         @"E:\Games\Grand Theft Auto V Legacy",
+                         @"C:\Program Files\Rockstar Games\Grand Theft Auto V",
+                         @"C:\Program Files (x86)\Steam\steamapps\common\Grand Theft Auto V",
+                         @"D:\SteamLibrary\steamapps\common\Grand Theft Auto V",
+                         @"E:\SteamLibrary\steamapps\common\Grand Theft Auto V",
+                     })
+            {
+                if (!File.Exists(Path.Combine(candidate, "GTA5.exe"))) continue;
+
+                _gamePath.Text = candidate;
+                SaveSettings();
+                RefreshClientStatus();
+                _log.Text = "Игра найдена: " + candidate;
+                return;
+            }
+
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                if (drive.DriveType != DriveType.Fixed && drive.DriveType != DriveType.Removable) continue;
+
+                try
+                {
+                    foreach (var dir in Directory.EnumerateDirectories(drive.RootDirectory.FullName, "*GTA*",
+                                 SearchOption.TopDirectoryOnly))
+                    {
+                        if (File.Exists(Path.Combine(dir, "GTA5.exe")))
+                        {
+                            _gamePath.Text = dir;
+                            SaveSettings();
+                            RefreshClientStatus();
+                            _log.Text = "Игра найдена: " + dir;
+                            return;
+                        }
+
+                        foreach (var nested in Directory.EnumerateDirectories(dir))
+                        {
+                            if (!File.Exists(Path.Combine(nested, "GTA5.exe"))) continue;
+
+                            _gamePath.Text = nested;
+                            SaveSettings();
+                            RefreshClientStatus();
+                            _log.Text = "Игра найдена: " + nested;
+                            return;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            _log.Text = "GTA5.exe не найден — выбери папку через «Обзор…».";
+        }
+
+        // ----------------------------------------------------------------- клиент
 
         private bool ClientMatches(out int missing, out int stale)
         {
@@ -248,7 +554,6 @@ namespace PolygonLauncher
 
                 if (!File.Exists(source)) continue;
                 if (!File.Exists(target)) { missing++; continue; }
-
                 if (new FileInfo(source).Length != new FileInfo(target).Length) stale++;
             }
 
@@ -259,49 +564,33 @@ namespace PolygonLauncher
         {
             if (!File.Exists(Path.Combine(GameDir, "GTA5.exe")))
             {
-                _clientStatus.Text = "клиент: папка игры не выбрана";
-                _clientStatus.ForeColor = Color.FromArgb(148, 163, 184);
+                _clientStatus.Text = "●  клиент: папка игры не выбрана";
+                _clientStatus.ForeColor = Dim;
                 return;
             }
 
             if (ClientMatches(out var missing, out var stale))
             {
-                _clientStatus.Text = "клиент: актуален";
-                _clientStatus.ForeColor = Color.FromArgb(34, 197, 94);
+                _clientStatus.Text = "●  клиент актуален";
+                _clientStatus.ForeColor = Good;
                 return;
             }
 
-            _clientStatus.Text = $"клиент: нужно обновить (нет {missing}, устарело {stale}) — нажми «Установить клиент»";
-            _clientStatus.ForeColor = Color.FromArgb(245, 158, 11);
-        }
-
-        private void CheckClient()
-        {
-            if (!File.Exists(Path.Combine(GameDir, "GTA5.exe")))
-            {
-                _status.Text = "В выбранной папке нет GTA5.exe";
-                return;
-            }
-
-            RefreshClientStatus();
-
-            var ok = ClientMatches(out var missing, out var stale);
-            _status.Text = ok
-                ? "Проверка клиента: все файлы на месте и совпадают с эталоном."
-                : $"Проверка клиента: не хватает {missing} файлов, отличаются {stale}.";
+            _clientStatus.Text = $"●  клиент нужно обновить\r\n   нет {missing}, устарело {stale}";
+            _clientStatus.ForeColor = Warn;
         }
 
         private void InstallClient()
         {
             if (!File.Exists(Path.Combine(GameDir, "GTA5.exe")))
             {
-                _status.Text = "В этой папке нет GTA5.exe";
+                _log.Text = "В этой папке нет GTA5.exe.";
                 return;
             }
 
             if (!Directory.Exists(PayloadDir))
             {
-                _status.Text = "Рядом с лаунчером нет папки payload";
+                _log.Text = "Рядом с лаунчером нет папки payload.";
                 return;
             }
 
@@ -343,59 +632,74 @@ namespace PolygonLauncher
             SaveSettings();
             RefreshClientStatus();
 
-            _status.Text = failed == 0
+            _log.Text = failed == 0
                 ? $"Клиент установлен: {copied} файлов."
                 : $"Установлено {copied}, ошибок {failed}. Закрой игру и повтори.";
         }
 
-        // ----------------------------------------------------------- обновление
+        // -------------------------------------------------------------- сервер
 
         private async Task CheckServerAsync()
         {
-            var ok = await IsServerReachableAsync();
-            _status.Text = ok ? "Сервер доступен" : "Сервер не отвечает";
-        }
-
-        private async Task<bool> IsServerReachableAsync()
-        {
             try
             {
-                var response = await Http.GetAsync($"http://{_serverIp}:{_httpPort}/api/version");
-                return response.IsSuccessStatusCode;
+                using var response = await Http.GetAsync($"http://{_serverIp}:{_httpPort}/api/version");
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    SetOffline();
+                    return;
+                }
+
+                var json = await response.Content.ReadAsStringAsync();
+                using var document = JsonDocument.Parse(json);
+
+                var client = document.RootElement.TryGetProperty("client", out var value) ? value.GetString() : null;
+
+                _serverStatus.Text = "●  сервер доступен";
+                _serverStatus.ForeColor = Good;
+
+                _heroStatus.Text = "●  сервер доступен" + (string.IsNullOrEmpty(client) ? "" : "  ·  клиент " + client);
+                _heroStatus.ForeColor = Color.FromArgb(134, 239, 172);
             }
             catch (Exception)
             {
-                return false;
+                SetOffline();
             }
+        }
+
+        private void SetOffline()
+        {
+            _serverStatus.Text = "●  сервер не отвечает";
+            _serverStatus.ForeColor = Bad;
+            _heroStatus.Text = "●  сервер не отвечает";
+            _heroStatus.ForeColor = Color.FromArgb(252, 165, 165);
         }
 
         private async Task UpdateLauncherAsync()
         {
-            _updateButton.Enabled = false;
-            _status.Text = "Проверяю обновления…";
+            _log.Text = "Проверяю обновления…";
 
             try
             {
                 var json = await Http.GetStringAsync($"http://{_serverIp}:{_httpPort}/api/version");
                 using var document = JsonDocument.Parse(json);
 
-                var remoteLauncher = document.RootElement.TryGetProperty("launcher", out var launcher)
-                    ? launcher.GetString()
-                    : null;
+                var remote = document.RootElement.TryGetProperty("launcher", out var value) ? value.GetString() : null;
 
-                if (string.IsNullOrEmpty(remoteLauncher))
+                if (string.IsNullOrEmpty(remote))
                 {
-                    _status.Text = "Сервер не сообщил версию лаунчера";
+                    _log.Text = "Сервер не сообщил версию лаунчера.";
                     return;
                 }
 
-                if (CompareVersions(remoteLauncher, LauncherVersion) <= 0)
+                if (CompareVersions(remote, LauncherVersion) <= 0)
                 {
-                    _status.Text = $"У тебя последняя версия лаунчера ({LauncherVersion})";
+                    _log.Text = $"У тебя последняя версия ({LauncherVersion}).";
                     return;
                 }
 
-                _status.Text = $"Скачиваю обновление {remoteLauncher}…";
+                _log.Text = $"Скачиваю обновление {remote}…";
 
                 var bytes = await Http.GetByteArrayAsync(
                     $"http://{_serverIp}:{_httpPort}/files/PolygonLauncher.zip");
@@ -415,11 +719,7 @@ namespace PolygonLauncher
             }
             catch (Exception error)
             {
-                _status.Text = "Не удалось обновить: " + error.Message;
-            }
-            finally
-            {
-                _updateButton.Enabled = true;
+                _log.Text = "Не удалось обновить: " + error.Message;
             }
         }
 
@@ -428,17 +728,14 @@ namespace PolygonLauncher
             var target = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
             var script = Path.Combine(Path.GetTempPath(), "polygon_updater.bat");
 
-            var lines = new[]
+            File.WriteAllLines(script, new[]
             {
                 "@echo off",
-                "chcp 65001 >nul",
                 "timeout /t 2 /nobreak >nul",
                 $"robocopy \"{stagedDir}\" \"{target}\" /E /R:8 /W:2 >nul",
                 $"start \"\" \"{Path.Combine(target, "PolygonLauncher.exe")}\"",
                 "del \"%~f0\"",
-            };
-
-            File.WriteAllLines(script, lines);
+            });
 
             Process.Start(new ProcessStartInfo(script) { CreateNoWindow = true, UseShellExecute = true });
         }
@@ -459,14 +756,15 @@ namespace PolygonLauncher
             return 0;
         }
 
-        // ---------------------------------------------------------------- игра
+        // ------------------------------------------------------------------ игра
 
         private void Play()
         {
             var exe = Path.Combine(GameDir, "GTA5.exe");
+
             if (!File.Exists(exe))
             {
-                _status.Text = "Не найден GTA5.exe";
+                _log.Text = "Не найден GTA5.exe — выбери папку в настройках.";
                 return;
             }
 
@@ -475,11 +773,11 @@ namespace PolygonLauncher
             try
             {
                 Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = GameDir });
-                _status.Text = "Игра запущена. Клиент подключится автоматически.";
+                _log.Text = "Игра запущена. Клиент подключится автоматически.";
             }
             catch (Exception error)
             {
-                _status.Text = "Не удалось запустить игру: " + error.Message;
+                _log.Text = "Не удалось запустить игру: " + error.Message;
             }
         }
     }
