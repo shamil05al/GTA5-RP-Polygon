@@ -9,6 +9,7 @@
 //
 // Всё второстепенное (античит, экономика, БД, веб) — заглушки по требованию.
 //
+#include <algorithm>
 #include <chrono>
 #include <cstdarg>
 #include <cstdint>
@@ -253,6 +254,7 @@ int main(int /*argc*/, char** /*argv*/) {
     }
 #endif
 
+    double uptimeSeconds = 0.0;   // сколько секунд работает сервер
     EntityRegistry registry;
     std::unordered_map<uint32_t, uint64_t> playerEntities;
     OwnershipManager ownership(config.ownership);
@@ -323,7 +325,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.3", "0.9.3");
+    http.SetVersions("0.9.4", "0.9.4");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -634,6 +636,7 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 session->moveSpeed = moveSpeed;
                 session->motionFlags = motionFlags;
+                session->lastStateSeconds = uptimeSeconds;
 
                 const auto entityIt = playerEntities.find(session->clientId);
                 if (entityIt != playerEntities.end()) {
@@ -645,7 +648,6 @@ int main(int /*argc*/, char** /*argv*/) {
             }
         }
 
-        static double uptimeSeconds = 0.0;
         static double infoAccumulator = 0.0;
 
         const auto now = std::chrono::steady_clock::now();
@@ -726,10 +728,39 @@ int main(int /*argc*/, char** /*argv*/) {
                     destroyWriter.U64(*knownIt);
 
                     server.Send(session->connection, destroyBuffer.data(), destroyBuffer.size(), true);
+                    session->lastSentState.erase(*knownIt);
                     knownIt = session->knownEntities.erase(knownIt);
                 }
 
                 builder.Build(registry, known, session->position, tick, snapshot);
+
+                // Дельта-сжатие: шлём только изменившиеся сущности
+                snapshot.entities.erase(
+                    std::remove_if(snapshot.entities.begin(), snapshot.entities.end(),
+                                   [session](const EntitySnapshot& entity) {
+                                       const uint64_t hash =
+                                           (static_cast<uint64_t>(entity.netId.id) * 1000003u) ^
+                                           (static_cast<uint64_t>(static_cast<uint32_t>(entity.position.x)) << 40) ^
+                                           (static_cast<uint64_t>(static_cast<uint32_t>(entity.position.y)) << 20) ^
+                                           static_cast<uint64_t>(static_cast<uint32_t>(entity.position.z)) ^
+                                           (static_cast<uint64_t>(static_cast<uint16_t>(entity.rotation.yaw)) << 48) ^
+                                           static_cast<uint64_t>(entity.healthPct);
+
+                                       const auto it = session->lastSentState.find(entity.netId.id);
+
+                                       if (it != session->lastSentState.end() && it->second == hash) {
+                                           return true;   // не изменилось — не отправляем
+                                       }
+
+                                       session->lastSentState[entity.netId.id] = hash;
+                                       return false;
+                                   }),
+                    snapshot.entities.end());
+
+                if (snapshot.entities.empty()) {
+                    // нечего отправлять — экономим пакет
+                    continue;
+                }
 
                 std::vector<uint8_t> buffer;
                 ByteWriter writer(buffer);
@@ -778,6 +809,46 @@ int main(int /*argc*/, char** /*argv*/) {
                 data.valid = true;
 
                 persistence->SavePlayerSession(session->clientId, data);
+            }
+        }
+
+        // Таймаут: если состояние не приходит 10 секунд — убираем персонажа из мира,
+        // чтобы у остальных не висел «зависший» игрок
+        {
+            static double timeoutAccumulator = 0.0;
+            timeoutAccumulator += deltaSeconds;
+
+            if (timeoutAccumulator >= 1.0) {
+                timeoutAccumulator = 0.0;
+
+                for (ClientSession* session : connections.All()) {
+                    if (session->state != SessionState::Spawned) continue;
+                    if (session->lastStateSeconds <= 0.0) continue;
+                    if (uptimeSeconds - session->lastStateSeconds < 10.0) continue;
+
+                    const auto entityIt = playerEntities.find(session->clientId);
+                    if (entityIt == playerEntities.end()) continue;
+
+                    const uint64_t entityId = entityIt->second;
+
+                    for (ClientSession* other : connections.All()) {
+                        if (other->knownEntities.count(entityId) == 0) continue;
+
+                        std::vector<uint8_t> destroyBuffer;
+                        ByteWriter destroyWriter(destroyBuffer);
+                        destroyWriter.U16(kEntityDestroy);
+                        destroyWriter.U64(entityId);
+
+                        server.Send(other->connection, destroyBuffer.data(), destroyBuffer.size(), true);
+                        other->knownEntities.erase(entityId);
+                        other->lastSentState.erase(entityId);
+                    }
+
+                    registry.Destroy(entityId);
+                    playerEntities.erase(entityIt);
+
+                    Log("таймаут: персонаж %s убран из мира", session->displayName.c_str());
+                }
             }
         }
 

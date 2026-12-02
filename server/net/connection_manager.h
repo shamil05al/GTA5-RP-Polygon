@@ -46,6 +46,13 @@ struct ClientSession {
     /// CLOTHES_HASH: пары component/drawable/texture/palette.
     std::vector<uint8_t> appearance;
 
+    /// Отпечаток последнего отправленного состояния по сущности —
+    /// для дельта-сжатия снапшотов (Часть III §3.2, модель Quake 3).
+    std::unordered_map<uint64_t, uint64_t> lastSentState;
+
+    /// Когда последний раз приходило состояние — для таймаут-очистки.
+    double lastStateSeconds = 0.0;
+
     /// Сущности, о которых клиент уже получил EntityCreate (BAN-2).
     std::unordered_set<uint64_t> knownEntities;
 
