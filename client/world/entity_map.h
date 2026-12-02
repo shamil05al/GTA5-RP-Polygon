@@ -29,6 +29,8 @@ struct LocalEntity {
     EntityState state = EntityState::Pending;
     bool appearanceApplied = false;
     int appliedHealth = -1;
+    float appliedBodyHealth = -1.f;
+    float appliedEngineHealth = -1.f;
     uint8_t motionFlags = 0;   ///< ANIMATION_STATE с сервера
     /// §3.3: кэш состояния — рендер идёт только из него
     std::unordered_map<uint16_t, gmp::StateValue> stateCache;

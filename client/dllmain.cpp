@@ -48,6 +48,7 @@ constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
 constexpr uint16_t kRpcRequestSpawnVehicle = 2;
+constexpr uint16_t kRpcReportDamage = 3;
 
 constexpr double kStateInterval = 0.05;   // 20 Гц
 
@@ -303,6 +304,38 @@ void RequestSpawnVehicle() {
 
     g_client.Send(buffer.data(), buffer.size(), true);
     Log("[клиент] запрос спавна машины отправлен");
+}
+
+// §3.2 BODY_DAMAGE/ENGINE_HEALTH: владелец сообщает урон RPC, сервер
+// проверяет и рассылает state bag-ом
+void ReportVehicleDamage() {
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    if (player == 0) return;
+    if (PED::IS_PED_IN_ANY_VEHICLE(player, false) == FALSE) return;
+
+    const Vehicle vehicle = PED::GET_VEHICLE_PED_IS_IN(player, false);
+    if (vehicle == 0) return;
+
+    const uint64_t netId = g_entities.FindNetIdByHandle(vehicle);
+    if (netId == 0) return;
+
+    static float lastSent = -100.f;
+    const float now = static_cast<float>(NowSeconds());
+    if (now - lastSent < 1.0f) return;
+    lastSent = now;
+
+    const float bodyHealth = VEHICLE::GET_VEHICLE_BODY_HEALTH(vehicle);
+    const float engineHealth = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(vehicle);
+
+    std::vector<uint8_t> buffer;
+    gmp::ByteWriter writer(buffer);
+    writer.U16(kRpc);
+    writer.U16(kRpcReportDamage);
+    writer.U64(netId);
+    writer.Float(bodyHealth);
+    writer.Float(engineHealth);
+
+    g_client.Send(buffer.data(), buffer.size(), true);
 }
 
 void SendMyState() {
@@ -640,6 +673,7 @@ static void scriptMain() {
                 SendMyState();
                 SendHeartbeat();
                 SendVehicleState();
+                ReportVehicleDamage();
             }
 
             g_entities.Tick(now);

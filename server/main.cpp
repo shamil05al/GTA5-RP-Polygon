@@ -70,6 +70,7 @@ constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
 constexpr uint16_t kRpcRequestSpawnVehicle = 2;
+constexpr uint16_t kRpcReportDamage = 3;
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
@@ -358,7 +359,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.15", "0.9.15");
+    http.SetVersions("0.9.16", "0.9.16");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -625,6 +626,28 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 // BAN-3: клиент не пишет state bag напрямую, только RPC
                 const uint16_t rpcId = reader.U16();
+                if (rpcId == kRpcReportDamage) {
+                    const uint64_t vehicleId = reader.U64();
+                    const float bodyHealth = reader.Float();
+                    const float engineHealth = reader.Float();
+
+                    if (reader.Failed()) continue;
+
+                    NetEntity* vehicle = registry.Find(vehicleId);
+                    if (vehicle == nullptr || vehicle->type != EntityType::Vehicle) continue;
+
+                    // простая валидация: урон только от владельца
+                    if (vehicle->ownerClientId != 0 && vehicle->ownerClientId != session->clientId) {
+                        continue;
+                    }
+
+                    BroadcastStateBagDelta(server, connections, vehicleId, StateKey::BodyDamage,
+                                           StateValue{bodyHealth}, tick);
+                    BroadcastStateBagDelta(server, connections, vehicleId, StateKey::EngineHealth,
+                                           StateValue{engineHealth}, tick);
+                    continue;
+                }
+
                 if (rpcId == kRpcRequestSpawnVehicle) {
                     // ТЗ §1.4 spawn_request: создаёт только сервер, с лимитом
                     const uint32_t modelHash = reader.U32();

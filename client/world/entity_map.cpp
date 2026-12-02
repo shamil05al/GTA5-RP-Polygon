@@ -177,6 +177,30 @@ void EntityMap::Tick(float nowSeconds) {
             const float vdy = state.position.y - currentVehicle.y;
             const float vdz = state.position.z - currentVehicle.z;
 
+            // Повреждения из state bag (§3.2 BODY_DAMAGE / ENGINE_HEALTH)
+            {
+                const auto bodyIt = entity.stateCache.find(
+                    static_cast<uint16_t>(gmp::StateKey::BodyDamage));
+                if (bodyIt != entity.stateCache.end()) {
+                    if (const float* body = std::get_if<float>(&bodyIt->second)) {
+                        if (*body > 0.f && *body < 1000.f && *body != entity.appliedBodyHealth) {
+                            entity.appliedBodyHealth = *body;
+                            VEHICLE::SET_VEHICLE_BODY_HEALTH(entity.handle, *body);
+                        }
+                    }
+                }
+
+                const auto engineIt = entity.stateCache.find(
+                    static_cast<uint16_t>(gmp::StateKey::EngineHealth));
+                if (engineIt != entity.stateCache.end()) {
+                    if (const float* engine = std::get_if<float>(&engineIt->second)) {
+                        if (*engine > 0.f && *engine < 1000.f && *engine != entity.appliedEngineHealth) {
+                            entity.appliedEngineHealth = *engine;
+                            VEHICLE::SET_VEHICLE_ENGINE_HEALTH(entity.handle, *engine);
+                        }
+                    }
+                }
+            }
             const float carDistance = std::sqrt(vdx * vdx + vdy * vdy + vdz * vdz);
 
             if (carDistance > 15.f) {
@@ -236,9 +260,14 @@ void EntityMap::Tick(float nowSeconds) {
                 continue;
             }
 
-            // Velocity-based correction (как в FiveM): пед не телепортируется,
-            // а «докатывается» до интерполированной точки. Физика GTA сама
-            // проигрывает анимацию ходьбы/бега.
+            // §2.9 behavior_ped: превращаем намерение в задачу.
+            // MoveSpeed из state bag: 0 стоит, 1 шаг, 2 бег, 3 спринт.
+            const float intentSpeed = entity.stateCache.count(
+                static_cast<uint16_t>(gmp::StateKey::MoveSpeed)) != 0
+                ? std::max(1.0f, std::get<float>(entity.stateCache[
+                      static_cast<uint16_t>(gmp::StateKey::MoveSpeed)]))
+                : 1.4f;
+
             const Vector3 currentPed = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
 
             const float pdx = state.position.x - currentPed.x;
@@ -246,29 +275,29 @@ void EntityMap::Tick(float nowSeconds) {
             const float pdz = state.position.z - currentPed.z;
             const float pedDistance = std::sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
 
-            if (pedDistance > 10.f) {
-                // далеко — это респавн/телепорт владельца
+            if (pedDistance > 12.f) {
+                // респавн владельца — иначе пед будет идти полчаса
                 ENTITY::SET_ENTITY_COORDS(entity.handle, state.position.x, state.position.y,
                                           state.position.z, false, false, false, true);
-            } else if (pedDistance > 0.05f) {
-                const float gain = 8.0f;
-                const float maxSpeed = 8.0f;
+            } else if (pedDistance > 0.8f) {
+                // задача движения: анимацию проигрывает сам движок
+                const float nowPed = currentMs / 1000.f;
+                const float dxTask = state.position.x - entity.taskTarget.x;
+                const float dyTask = state.position.y - entity.taskTarget.y;
+                const float dzTask = state.position.z - entity.taskTarget.z;
 
-                float vx = pdx * gain;
-                float vy = pdy * gain;
-                float vz = pdz * gain;
+                if (dxTask * dxTask + dyTask * dyTask + dzTask * dzTask > 0.25f ||
+                    nowPed - entity.taskSeconds > 0.4f) {
+                    entity.taskTarget = state.position;
+                    entity.taskSeconds = nowPed;
 
-                const float speed = std::sqrt(vx * vx + vy * vy + vz * vz);
-                if (speed > maxSpeed) {
-                    const float scale = maxSpeed / speed;
-                    vx *= scale;
-                    vy *= scale;
-                    vz *= scale;
+                    const float runSpeed = std::min(std::max(intentSpeed, 1.0f), 8.0f);
+
+                    TASK::TASK_GO_STRAIGHT_TO_COORD(entity.handle, state.position.x,
+                                                    state.position.y, state.position.z,
+                                                    runSpeed, 1200, state.heading, 0.5f);
                 }
-
-                ENTITY::SET_ENTITY_VELOCITY(entity.handle, vx, vy, vz);
-
-                // поворот доворачиваем, чтобы пед смотрел по движению
+            } else {
                 TASK::TASK_ACHIEVE_HEADING(entity.handle, state.heading, 300);
             }
         }
