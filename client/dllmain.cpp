@@ -676,7 +676,14 @@ static void scriptMain() {
                 ReportVehicleDamage();
             }
 
-            g_entities.Tick(now);
+            // g_entities.Tick защищён: исключение здесь убивает скрипт и игру
+            try {
+                g_entities.Tick(now);
+            } catch (const std::exception& error) {
+                Log("[клиент] исключение в обновлении сущностей: %s", error.what());
+            } catch (...) {
+                Log("[клиент] неизвестное исключение в обновлении сущностей");
+            }
 
             // раз в 5 секунд: сколько сущностей ведём (для проверки синхры)
             static float nextReport = 0.f;

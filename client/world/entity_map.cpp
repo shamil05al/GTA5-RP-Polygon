@@ -262,11 +262,21 @@ void EntityMap::Tick(float nowSeconds) {
 
             // §2.9 behavior_ped: превращаем намерение в задачу.
             // MoveSpeed из state bag: 0 стоит, 1 шаг, 2 бег, 3 спринт.
-            const float intentSpeed = entity.stateCache.count(
-                static_cast<uint16_t>(gmp::StateKey::MoveSpeed)) != 0
-                ? std::max(1.0f, std::get<float>(entity.stateCache[
-                      static_cast<uint16_t>(gmp::StateKey::MoveSpeed)]))
-                : 1.4f;
+            // Безопасно: std::get бросает исключение при другом типе,
+            // а исключение в скрипте = зависание игры
+            float intentSpeed = 1.4f;
+            {
+                const auto speedIt = entity.stateCache.find(
+                    static_cast<uint16_t>(gmp::StateKey::MoveSpeed));
+
+                if (speedIt != entity.stateCache.end()) {
+                    if (const float* speed = std::get_if<float>(&speedIt->second)) {
+                        intentSpeed = std::max(1.0f, *speed);
+                    } else if (const int32_t* speedInt = std::get_if<int32_t>(&speedIt->second)) {
+                        intentSpeed = std::max(1.0f, static_cast<float>(*speedInt));
+                    }
+                }
+            }
 
             const Vector3 currentPed = ENTITY::GET_ENTITY_COORDS(entity.handle, true);
 
