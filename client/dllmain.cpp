@@ -60,6 +60,7 @@ polygon::PopulationSuppressor g_suppressor;
 polygon::SpawnQueue g_spawnQueue;
 polygon::DebugOverlay g_overlay;
 std::string g_playerName = "Player";
+std::string g_ticket;          ///< токен аккаунта из лаунчера
 Vector3 g_spawn{};
 float g_spawnHeading = 0.f;
 bool g_hasSpawn = false;
@@ -143,6 +144,7 @@ void LoadConfig() {
         if (key == "ServerIp") g_serverHost = value;
         else if (key == "ServerPort") g_serverPort = static_cast<uint16_t>(std::atoi(value.c_str()));
         else if (key == "Name") g_playerName = value;
+        else if (key == "Ticket") g_ticket = value;
         else if (key == "AutoTeleport") g_autoTeleport = value == "1";
     }
 
@@ -154,8 +156,12 @@ void SendHandshake() {
     gmp::ByteWriter writer(buffer);
 
     writer.U16(kHandshake);
-    writer.U16(static_cast<uint16_t>(g_playerName.size()));
-    for (const char character : g_playerName) writer.U8(static_cast<uint8_t>(character));
+
+    // первым полем идёт тикет аккаунта (токен из лаунчера), затем ник
+    const std::string& ticket = g_ticket.empty() ? g_playerName : g_ticket;
+
+    writer.U16(static_cast<uint16_t>(ticket.size()));
+    for (const char character : ticket) writer.U8(static_cast<uint8_t>(character));
     writer.U16(static_cast<uint16_t>(g_playerName.size()));
     for (const char character : g_playerName) writer.U8(static_cast<uint8_t>(character));
 

@@ -22,12 +22,16 @@
 
 #include "codec.h"
 #include "connection_manager.h"
+#include "account_ticket_validator.h"
+#include "auth_service.h"
 #include "dev_ticket_validator.h"
 #include "entity_registry.h"
 #include "gns_server.h"
 #include "http_service.h"
+#include <nlohmann/json.hpp>
 
 #include "http_service.h"
+#include <nlohmann/json.hpp>
 
 #if __has_include(<sqlite3.h>)
 #include "sqlite_persistence_provider.h"
@@ -168,7 +172,16 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("порт: %u, тик: %u Гц, снапшоты: %u Гц", config.network.port, config.sync.tickHz,
         config.sync.snapshotHz);
 
-    auto validator = std::make_shared<DevTicketValidator>();
+    // Аккаунты (ТЗ §3.5): пароли в SQLite, тикет = токен из лаунчера
+    auto auth = std::make_shared<AuthService>();
+    if (auth->AttachDatabase("accounts.db")) {
+        Log("[auth] аккаунты: accounts.db");
+    } else {
+        Log("[auth] база аккаунтов недоступна — только dev-вход");
+    }
+
+    std::shared_ptr<ITicketValidator> validator =
+        std::make_shared<AccountTicketValidator>(auth, config.auth.allowDevMode);
     ConnectionManager connections(validator, config.network.maxClients);
 
     // Персистентность персонажей (ТЗ §3.5): SQLite для dev
@@ -225,7 +238,63 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.7.0", "0.7.0");
+    http.SetVersions("0.8.0", "0.8.0");
+    // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
+    http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
+        nlohmann::json answer;
+        answer["ok"] = false;
+
+        nlohmann::json request;
+        try {
+            request = nlohmann::json::parse(body.empty() ? "{}" : body);
+        } catch (const std::exception&) {
+            answer["error"] = "некорректный запрос";
+            return answer.dump();
+        }
+
+        const std::string login = request.value("login", std::string{});
+        const std::string password = request.value("password", std::string{});
+
+        if (path == "/api/auth/register") {
+            std::string error;
+            const std::string token = auth->Register(login, password, error);
+
+            if (token.empty()) {
+                answer["error"] = error.empty() ? "регистрация не удалась" : error;
+                return answer.dump();
+            }
+
+            answer["ok"] = true;
+            answer["token"] = token;
+            answer["login"] = login;
+            return answer.dump();
+        }
+
+        if (path == "/api/auth/login") {
+            std::string error;
+            const std::string token = auth->Login(login, password, error);
+
+            if (token.empty()) {
+                answer["error"] = error.empty() ? "вход не удался" : error;
+                return answer.dump();
+            }
+
+            answer["ok"] = true;
+            answer["token"] = token;
+            answer["login"] = login;
+            return answer.dump();
+        }
+
+        if (path == "/api/auth/logout") {
+            auth->Logout(request.value("token", std::string{}));
+            answer["ok"] = true;
+            return answer.dump();
+        }
+
+        answer["error"] = "неизвестный запрос";
+        return answer.dump();
+    });
+
     http.SetStatusProvider([&connections]() {
         std::ostringstream json;
         json << "{\"players\":" << connections.Count() << "}";

@@ -28,6 +28,10 @@ public:
     /// Версия лаунчера и клиента, которые отдаются в /api/version.
     void SetVersions(std::string launcher, std::string client);
 
+    /// Обработчик /api/* (кроме version/status): путь + тело → JSON-ответ.
+    void SetApiHandler(std::function<std::string(const std::string& path,
+                                               const std::string& body)> handler);
+
     /// Дополнительные данные для /api/status (онлайн и т.п.).
     void SetStatusProvider(std::function<std::string()> provider);
 
@@ -44,6 +48,7 @@ private:
     std::string rootDir_;
 
     std::function<std::string()> statusProvider_;
+    std::function<std::string(const std::string&, const std::string&)> apiHandler_;
     mutable std::string launcherVersion_ = "0.0.0";
     mutable std::string clientVersion_ = "0.0.0";
 };

@@ -1,6 +1,8 @@
 #include "http_service.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -33,21 +35,62 @@ constexpr SocketType kInvalidSocket = -1;
 void CloseSocket(SocketType socket) { close(socket); }
 #endif
 
-std::string ReadRequestPath(SocketType socket) {
-    char buffer[4096] = {0};
-    const int received = recv(socket, buffer, sizeof(buffer) - 1, 0);
-    if (received <= 0) return {};
-
-    std::istringstream stream(std::string(buffer, received));
+struct Request {
     std::string method;
     std::string path;
-    stream >> method >> path;
+    std::string body;
+};
 
-    // отрезаем query
-    const auto question = path.find('?');
-    if (question != std::string::npos) path = path.substr(0, question);
+Request ReadRequest(SocketType socket) {
+    std::string raw;
+    char buffer[4096];
 
-    return path;
+    // читаем заголовки
+    size_t headerEnd = std::string::npos;
+
+    while (true) {
+        const int received = recv(socket, buffer, sizeof(buffer), 0);
+        if (received <= 0) break;
+
+        raw.append(buffer, static_cast<size_t>(received));
+        headerEnd = raw.find("\r\n\r\n");
+        if (headerEnd != std::string::npos) break;
+        if (raw.size() > 64 * 1024) break;
+    }
+
+    Request request;
+    if (raw.empty()) return request;
+
+    std::istringstream head(raw.substr(0, headerEnd == std::string::npos ? raw.size() : headerEnd));
+    head >> request.method >> request.path;
+
+    const auto question = request.path.find('?');
+    if (question != std::string::npos) request.path = request.path.substr(0, question);
+
+    if (headerEnd == std::string::npos) return request;
+
+    // Content-Length определяет, сколько байт тела дочитать
+    size_t contentLength = 0;
+    {
+        std::string headers = raw.substr(0, headerEnd);
+        std::string lower = headers;
+        for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+
+        const auto pos = lower.find("content-length:");
+        if (pos != std::string::npos) {
+            contentLength = static_cast<size_t>(std::atoi(lower.c_str() + pos + 15));
+        }
+    }
+
+    request.body = raw.substr(headerEnd + 4);
+
+    while (request.body.size() < contentLength) {
+        const int received = recv(socket, buffer, sizeof(buffer), 0);
+        if (received <= 0) break;
+        request.body.append(buffer, static_cast<size_t>(received));
+    }
+
+    return request;
 }
 
 void SendAll(SocketType socket, const std::string& data) {
@@ -110,6 +153,11 @@ void HttpService::SetStatusProvider(std::function<std::string()> provider) {
     statusProvider_ = std::move(provider);
 }
 
+void HttpService::SetApiHandler(
+    std::function<std::string(const std::string&, const std::string&)> handler) {
+    apiHandler_ = std::move(handler);
+}
+
 std::string HttpService::BuildVersionJson() const {
     std::ostringstream json;
     json << "{\"launcher\":\"" << launcherVersion_ << "\","
@@ -151,7 +199,8 @@ void HttpService::Run() {
 }
 
 void HttpService::Handle(int socket) {
-    const std::string path = ReadRequestPath(static_cast<SocketType>(socket));
+    const Request request = ReadRequest(static_cast<SocketType>(socket));
+    const std::string& path = request.path;
     if (path.empty()) return;
 
     if (path == "/api/version") {
@@ -161,6 +210,12 @@ void HttpService::Handle(int socket) {
 
     if (path == "/api/status") {
         const std::string body = statusProvider_ ? statusProvider_() : "{}";
+        SendText(static_cast<SocketType>(socket), 200, body, "application/json");
+        return;
+    }
+
+    if (apiHandler_ && path.rfind("/api/", 0) == 0) {
+        const std::string body = apiHandler_(path, request.body);
         SendText(static_cast<SocketType>(socket), 200, body, "application/json");
         return;
     }

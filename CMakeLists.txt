@@ -31,6 +31,8 @@ add_library(server_core STATIC
     server/world/interest_manager.cpp
     server/sync/snapshot_builder.cpp
     server/net/connection_manager.cpp
+    server/auth/auth_service.cpp
+    server/auth/account_ticket_validator.cpp
 )
 
 # Персистентность персонажей (ТЗ §3.5): SQLite для dev, интерфейс готов под Postgres.
@@ -42,6 +44,15 @@ if (unofficial-sqlite3_FOUND)
     message(STATUS "sqlite3 найден — персонажи сохраняются в файл БД")
 else()
     message(STATUS "sqlite3 не найден — персонажи не сохраняются")
+endif()
+
+find_package(OpenSSL QUIET)
+
+if (OPENSSL_FOUND)
+    target_link_libraries(server_core PUBLIC OpenSSL::Crypto)
+    message(STATUS "OpenSSL найден — пароли через PBKDF2")
+else()
+    message(STATUS "OpenSSL не найден — аккаунты не соберутся")
 endif()
 
 target_link_libraries(server_core PUBLIC shared)

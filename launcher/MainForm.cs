@@ -20,7 +20,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.7.0";
+        private const string LauncherVersion = "0.8.0";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -124,6 +124,7 @@ namespace PolygonLauncher
             LoadSettings();
             ShowPage(_pageHome, _navHome);
             RefreshClientStatus();
+            RefreshAccountState();
             _ = CheckServerAsync();
 
             // статус сервера и онлайн обновляем сами
@@ -351,6 +352,51 @@ namespace PolygonLauncher
                 Location = new Point(20, 48),
             });
 
+            // аккаунт: вход или регистрация
+            var accountCard = new CardPanel { Location = new Point(28, 500), Size = new Size(712, 150) };
+            _pageHome.Controls.Add(accountCard);
+
+            accountCard.Controls.Add(new Label
+            {
+                Text = "АККАУНТ",
+                ForeColor = Dim,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(20, 16),
+            });
+
+            var loginField = new FieldPanel { Location = new Point(20, 44), Size = new Size(200, 38) };
+            accountCard.Controls.Add(loginField);
+            _loginBox.SetBounds(12, 10, 176, 22);
+            loginField.Controls.Add(_loginBox);
+
+            var passwordField = new FieldPanel { Location = new Point(230, 44), Size = new Size(200, 38) };
+            accountCard.Controls.Add(passwordField);
+            _passwordBox.SetBounds(12, 10, 176, 22);
+            _passwordBox.UseSystemPasswordChar = true;
+            passwordField.Controls.Add(_passwordBox);
+
+            var signIn = new RoundButton { Text = "Войти" };
+            signIn.SetBounds(444, 44, 120, 38);
+            signIn.Click += async (_, _) => await AuthorizeAsync(false);
+            accountCard.Controls.Add(signIn);
+
+            var signUp = new RoundButton { Text = "Создать" };
+            signUp.SetBounds(574, 44, 120, 38);
+            signUp.Click += async (_, _) => await AuthorizeAsync(true);
+            accountCard.Controls.Add(signUp);
+
+            var accountStatus = new Label
+            {
+                Name = "accountStatus",
+                Text = "вход не выполнен",
+                ForeColor = Muted,
+                AutoSize = false,
+                Size = new Size(680, 40),
+                Location = new Point(20, 96),
+            };
+            accountCard.Controls.Add(accountStatus);
+
             // нижняя полоса со статусом
             _log.SetBounds(30, 500, 920, 40);
             _log.ForeColor = Muted;
@@ -545,6 +591,8 @@ namespace PolygonLauncher
                         case "ServerPort": int.TryParse(value, out _serverPort); break;
                         case "HttpPort": int.TryParse(value, out _httpPort); break;
                         case "Name": _playerName.Text = value; break;
+                        case "Token": _accountToken = value; break;
+                        case "Account": _accountLogin = value; break;
                     }
                 }
             }
@@ -557,7 +605,8 @@ namespace PolygonLauncher
             }
 
             _gamePath.Text = gamePath;
-            if (_playerName.Text.Length == 0) _playerName.Text = Environment.UserName;
+            if (_playerName.Text.Length == 0)
+                _playerName.Text = _accountLogin.Length > 0 ? _accountLogin : Environment.UserName;
             SaveSettings();
 
             LogLine($"старт {LauncherVersion}, папка игры: {GameDir}");
@@ -579,6 +628,8 @@ namespace PolygonLauncher
                 "ServerPort=" + _serverPort,
                 "HttpPort=" + _httpPort,
                 "Name=" + _playerName.Text.Trim(),
+                "Token=" + _accountToken,
+                "Account=" + _accountLogin,
             });
         }
 
@@ -820,6 +871,8 @@ namespace PolygonLauncher
                     "ServerIp=" + _serverIp,
                     "ServerPort=" + _serverPort,
                     "Name=" + _playerName.Text.Trim(),
+                "Token=" + _accountToken,
+                "Account=" + _accountLogin,
                     "AutoTeleport=0",
                 });
             }
@@ -1261,5 +1314,145 @@ namespace PolygonLauncher
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        // ------------------------------------------------------------- аккаунт
+
+        private readonly TextBox _loginBox = new TextBox();
+        private readonly TextBox _passwordBox = new TextBox();
+        private string _accountToken = "";
+        private string _accountLogin = "";
+
+        /// <summary>Вход или регистрация через HTTP API сервера (§5 bridge).</summary>
+        private async Task AuthorizeAsync(bool register)
+        {
+            var login = _loginBox.Text.Trim();
+            var password = _passwordBox.Text;
+
+            var error = ValidateCredentials(login, password);
+            if (error != null)
+            {
+                SetAccountStatus(error, Bad);
+                return;
+            }
+
+            var path = register ? "/api/auth/register" : "/api/auth/login";
+            SetAccountStatus(register ? "создаю аккаунт…" : "проверяю…", Muted);
+
+            try
+            {
+                var payload = JsonSerializer.Serialize(new { login, password });
+                using var content = new StringContent(payload, System.Text.Encoding.UTF8,
+                                                      "application/json");
+
+                using var response = await Http.PostAsync(
+                    $"http://{_serverIp}:{_httpPort}{path}", content);
+
+                var body = await response.Content.ReadAsStringAsync();
+                using var document = JsonDocument.Parse(body);
+
+                var ok = document.RootElement.TryGetProperty("ok", out var okValue) && okValue.GetBoolean();
+
+                if (!ok)
+                {
+                    var message = document.RootElement.TryGetProperty("error", out var errorValue)
+                        ? errorValue.GetString()
+                        : "не удалось";
+
+                    SetAccountStatus(message, Bad);
+                    LogLine($"аккаунт: {message}");
+                    return;
+                }
+
+                _accountToken = document.RootElement.GetProperty("token").GetString();
+                _accountLogin = login;
+
+                _passwordBox.Text = "";
+                SaveSettings();
+                RefreshAccountState();
+
+                SetAccountStatus(register
+                    ? $"аккаунт {login} создан, вход выполнен"
+                    : $"вход выполнен: {login}", Good);
+
+                LogLine($"аккаунт: вход {login}");
+            }
+            catch (Exception exception)
+            {
+                SetAccountStatus("сервер недоступен: " + exception.Message, Bad);
+                LogLine("аккаунт: " + exception);
+            }
+        }
+
+        /// <summary>Правила логина и пароля — те же, что проверяет сервер.</summary>
+        private static string ValidateCredentials(string login, string password)
+        {
+            if (login.Length < 3 || login.Length > 20)
+                return "логин: от 3 до 20 символов";
+
+            if (!char.IsLetter(login[0]))
+                return "логин: должен начинаться с буквы";
+
+            foreach (var character in login)
+            {
+                if (!char.IsLetterOrDigit(character) && character != '_')
+                    return "логин: только буквы, цифры и подчёркивание";
+            }
+
+            if (password.Length < 8)
+                return "пароль: минимум 8 символов";
+
+            if (password.Length > 64)
+                return "пароль: максимум 64 символа";
+
+            if (password.Any(char.IsWhiteSpace))
+                return "пароль: без пробелов";
+
+            if (!password.Any(char.IsLetter) || !password.Any(char.IsDigit))
+                return "пароль: нужны буквы и цифры";
+
+            return null;
+        }
+
+        private void SetAccountStatus(string text, Color color)
+        {
+            var label = FindAccountStatus();
+            if (label == null) return;
+
+            label.Text = text;
+            label.ForeColor = color;
+        }
+
+        private Label FindAccountStatus()
+        {
+            var found = FindByName(_pageHome, "accountStatus");
+            return found;
+        }
+
+        private static Label FindByName(Control parent, string name)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                if (child is Label label && label.Name == name) return label;
+
+                if (child.Controls.Count > 0)
+                {
+                    var nested = FindByName(child, name);
+                    if (nested != null) return nested;
+                }
+            }
+
+            return null;
+        }
+
+        private void RefreshAccountState()
+        {
+            if (string.IsNullOrEmpty(_accountToken))
+            {
+                SetAccountStatus("вход не выполнен — создай аккаунт или войди", Muted);
+                return;
+            }
+
+            SetAccountStatus($"вход выполнен: {_accountLogin}", Good);
+        }
     }
 }
