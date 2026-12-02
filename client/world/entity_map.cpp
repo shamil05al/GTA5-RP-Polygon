@@ -373,6 +373,14 @@ void EntityMap::StoreState(uint64_t netId, gmp::StateKey key, gmp::StateValue va
     it->second.stateCache[static_cast<uint16_t>(key)] = std::move(value);
 }
 
+uint64_t EntityMap::FindNetIdByHandle(int handle) const {
+    for (const auto& pair : entities_) {
+        if (pair.second.handle == handle) return pair.first;
+    }
+
+    return 0;
+}
+
 void EntityMap::Clear() {
     for (auto& pair : entities_) {
         LocalEntity& entity = pair.second;

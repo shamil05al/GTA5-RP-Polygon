@@ -27,6 +27,7 @@ struct NetEntity {
 
     /// Владелец-клиент. 0 — сервер.
     uint32_t ownerClientId = 0;
+    uint32_t lastOwnerUpdateTick = 0;   ///< §3.1
     AuthorityMode authority = AuthorityMode::ServerOwned;
 
     uint32_t dimension = 0;

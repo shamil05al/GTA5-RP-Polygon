@@ -76,6 +76,9 @@ public:
     void CreateFromServer(uint64_t entityId, int type, uint32_t modelHash,
                           const gmp::Vec3& position, float heading, float nowSeconds);
 
+    /// Обратный поиск: локальный handle → сетевой id (для машин).
+    uint64_t FindNetIdByHandle(int handle) const;
+
     /// §3.3: сохранить значение состояния из state bag.
     void StoreState(uint64_t netId, gmp::StateKey key, gmp::StateValue value);
 

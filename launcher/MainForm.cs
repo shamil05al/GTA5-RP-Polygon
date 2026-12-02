@@ -20,7 +20,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.9.5";
+        private const string LauncherVersion = "0.9.6";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -44,7 +44,7 @@ namespace PolygonLauncher
         /// <summary>Что нового в игре (клиент + сервер).</summary>
         private static readonly string[] GameChanges =
         {
-            "0.9.5 — валидация движения: спидхак и телепорт отбиваются, счётчики в /api/status",
+            "0.9.6 — владение машиной: водитель шлёт состояние, машина замораживается при выходе",
             "0.7.0 — персонаж сохраняется в базу: позиция, одежда, деньги (§3.5)",
             "0.6.7 — чужой пед больше не застревает у стены: догоняет владельца",
             "0.6.6 — чужие педы прыгают и стреляют (ANIMATION_STATE)",

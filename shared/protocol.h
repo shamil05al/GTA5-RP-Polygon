@@ -35,7 +35,8 @@ enum class PacketType : uint8_t {
     Correction = 35,
     Heartbeat = 36,
     ServerInfo = 37,
-    StateBag = 40,    ///< §3.2 StateBagDelta: надёжный канал
+    StateBag = 40,
+    VehicleState = 41,   ///< владелец-водитель присылает состояние машины    ///< §3.2 StateBagDelta: надёжный канал
 };
 
 /// Канал доставки: определяет, как отправлять пакет.

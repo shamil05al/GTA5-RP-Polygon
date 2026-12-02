@@ -61,6 +61,7 @@ std::atomic<uint32_t> rejectedTeleports{0};
 std::atomic<uint32_t> rejectedSpeed{0};
 
 constexpr uint16_t kCorrection = 35;
+constexpr uint16_t kVehicleState = 41;
 constexpr uint16_t kEntityCreate = 3;
 constexpr uint16_t kEntityDestroy = 4;
 constexpr uint16_t kStateBag = 40;
@@ -321,6 +322,23 @@ int main(int /*argc*/, char** /*argv*/) {
                     static_cast<unsigned long long>(entityId));
             }
 
+            // Машины вышедшего водителя остаются в мире frozen (критерий приёмки)
+            for (const auto& entityPair : registry.Map()) {
+                NetEntity& vehicle = const_cast<NetEntity&>(entityPair.second);
+
+                if (vehicle.type != EntityType::Vehicle) continue;
+                if (vehicle.ownerClientId != session->clientId) continue;
+
+                vehicle.ownerClientId = 0;
+                vehicle.authority = AuthorityMode::StaticFrozen;
+
+                BroadcastStateBagDelta(server, connections, vehicle.netId.id,
+                                       StateKey::OwnerId, StateValue{static_cast<int32_t>(0)}, tick);
+
+                Log("машина %llu заморожена после выхода водителя",
+                    static_cast<unsigned long long>(vehicle.netId.id));
+            }
+
             Log("отключение %llu (%s), причина %d", static_cast<unsigned long long>(connection),
                 session->displayName.c_str(), reason);
         }
@@ -336,7 +354,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.5", "0.9.5");
+    http.SetVersions("0.9.6", "0.9.6");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -601,6 +619,58 @@ int main(int /*argc*/, char** /*argv*/) {
                                        PackClothes(session->appearance), tick);
 
                 Log("внешний вид %s: %u компонентов", session->displayName.c_str(), count);
+                continue;
+            }
+
+            if (messageType == kVehicleState) {
+                // Владелец-водитель присылает состояние машины (ТЗ §6, ownership)
+                ClientSession* session = connections.Find(packet.connection);
+                if (session == nullptr || session->state != SessionState::Spawned) continue;
+
+                const uint64_t vehicleId = reader.U64();
+
+                const int32_t rawVX = reader.I32();
+                const int32_t rawVY = reader.I32();
+                const int32_t rawVZ = reader.I32();
+                const int16_t rawHeading = reader.I16();
+                const int16_t rawVelX = reader.I16();
+                const int16_t rawVelY = reader.I16();
+                const int16_t rawVelZ = reader.I16();
+
+                if (reader.Failed()) continue;
+
+                NetEntity* vehicle = registry.Find(vehicleId);
+                if (vehicle == nullptr || vehicle->type != EntityType::Vehicle) continue;
+
+                // первый, кто сел, становится владельцем; чужую машину не отбираем
+                if (vehicle->ownerClientId == 0) {
+                    vehicle->ownerClientId = session->clientId;
+                    vehicle->authority = AuthorityMode::PlayerOwned;
+                    vehicle->lastOwnerUpdateTick = tick;
+
+                    BroadcastStateBagDelta(server, connections, vehicleId, StateKey::OwnerId,
+                                           StateValue{static_cast<int32_t>(session->clientId)}, tick);
+
+                    Log("машина %llu: владелец %s", static_cast<unsigned long long>(vehicleId),
+                        session->displayName.c_str());
+                }
+
+                if (vehicle->ownerClientId != session->clientId) continue;
+
+                const float headingDegrees = static_cast<float>(rawHeading) / 100.f;
+                const float halfAngle = headingDegrees * 3.14159265f / 360.f;
+
+                registry.ApplyState(vehicleId, vehicle->netId.generation,
+                                    Vec3(static_cast<float>(rawVX) / 2000.f,
+                                         static_cast<float>(rawVY) / 2000.f,
+                                         static_cast<float>(rawVZ) / 2000.f),
+                                    Quat(0.f, 0.f, std::sin(halfAngle), std::cos(halfAngle)),
+                                    Vec3(static_cast<float>(rawVelX) / 100.f,
+                                         static_cast<float>(rawVelY) / 100.f,
+                                         static_cast<float>(rawVelZ) / 100.f),
+                                    tick);
+
+                vehicle->lastOwnerUpdateTick = tick;
                 continue;
             }
 

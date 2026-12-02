@@ -42,6 +42,7 @@ constexpr uint16_t kServerInfo = 37;
 constexpr uint16_t kEntityCreate = 3;
 constexpr uint16_t kEntityDestroy = 4;
 constexpr uint16_t kCorrection = 35;
+constexpr uint16_t kVehicleState = 41;
 constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
@@ -238,6 +239,38 @@ void SendMyAppearance() {
     g_client.Send(buffer.data(), buffer.size(), true);
     g_appearanceSent = true;
     Log("[клиент] одежда отправлена (%d компонентов)", written);
+}
+
+// Владелец машины шлёт её состояние (ТЗ §6: owner client simulates).
+void SendVehicleState() {
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    if (player == 0) return;
+
+    if (PED::IS_PED_IN_ANY_VEHICLE(player, false) == FALSE) return;
+
+    const Vehicle vehicle = PED::GET_VEHICLE_PED_IS_IN(player, false);
+    if (vehicle == 0) return;
+
+    // ищем сетевой id по локальному handle
+    uint64_t netId = g_entities.FindNetIdByHandle(vehicle);
+    if (netId == 0) return;
+
+    const Vector3 position = ENTITY::GET_ENTITY_COORDS(vehicle, true);
+    const Vector3 velocity = ENTITY::GET_ENTITY_VELOCITY(vehicle);
+
+    std::vector<uint8_t> buffer;
+    gmp::ByteWriter writer(buffer);
+    writer.U16(kVehicleState);
+    writer.U64(netId);
+    writer.I32(gmp::QuantizePos(position.x));
+    writer.I32(gmp::QuantizePos(position.y));
+    writer.I32(gmp::QuantizePos(position.z));
+    writer.I16(gmp::QuantizeAngle(ENTITY::GET_ENTITY_HEADING(vehicle)));
+    writer.I16(static_cast<int16_t>(std::clamp(velocity.x * 100.f, -32700.f, 32700.f)));
+    writer.I16(static_cast<int16_t>(std::clamp(velocity.y * 100.f, -32700.f, 32700.f)));
+    writer.I16(static_cast<int16_t>(std::clamp(velocity.z * 100.f, -32700.f, 32700.f)));
+
+    g_client.Send(buffer.data(), buffer.size(), false);
 }
 
 void SendMyState() {
@@ -564,6 +597,7 @@ static void scriptMain() {
             if (now >= g_nextState) {
                 g_nextState = now + kStateInterval;
                 SendMyState();
+                SendVehicleState();
             }
 
             g_entities.Tick(now);
