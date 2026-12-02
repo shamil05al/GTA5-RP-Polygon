@@ -19,7 +19,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.4.0";
+        private const string LauncherVersion = "0.4.1";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -449,6 +449,19 @@ namespace PolygonLauncher
 
         private string GameDir => _gamePath.Text.Trim();
 
+        /// <summary>Пишем в launcher.log: по нему видно, что происходит на чужом ПК.</summary>
+        private static void LogLine(string message)
+        {
+            try
+            {
+                var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "launcher.log");
+                File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         private void LoadSettings()
         {
             var gamePath = @"D:\Games\Grand Theft Auto V Legacy";
@@ -483,6 +496,15 @@ namespace PolygonLauncher
             _gamePath.Text = gamePath;
             if (_playerName.Text.Length == 0) _playerName.Text = Environment.UserName;
             SaveSettings();
+
+            LogLine($"старт {LauncherVersion}, папка игры: {GameDir}");
+
+            // путь мог прийти с другого ПК (например мой D:\Games) — тогда ищем сами
+            if (!File.Exists(Path.Combine(gamePath, "GTA5.exe")))
+            {
+                LogLine("GTA5.exe не найден по сохранённому пути — ищу сам");
+                AutoDetectGame();
+            }
         }
 
         private void SaveSettings()
@@ -1038,7 +1060,16 @@ namespace PolygonLauncher
 
             if (!File.Exists(exe))
             {
-                _log.Text = "Не найден GTA5.exe — выбери папку в настройках.";
+                LogLine($"запуск: нет GTA5.exe в {GameDir}");
+                AutoDetectGame();
+                exe = Path.Combine(GameDir, "GTA5.exe");
+            }
+
+            if (!File.Exists(exe))
+            {
+                LogLine("запуск отменён: игра не найдена");
+                ShowPage(_pageSettings, _navSettings);
+                SetStatus("Не нашёл GTA5.exe. Нажми «Найти игру» или «Обзор…» и укажи папку с игрой.", Bad);
                 return;
             }
 
@@ -1046,12 +1077,15 @@ namespace PolygonLauncher
 
             try
             {
+                LogLine($"запускаю {exe}");
                 Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = GameDir });
-                _log.Text = "Игра запущена. Клиент подключится автоматически.";
+                SetStatus("Игра запущена. Клиент подключится автоматически.", Good);
+                LogLine("игра запущена");
             }
             catch (Exception error)
             {
-                _log.Text = "Не удалось запустить игру: " + error.Message;
+                LogLine("ошибка запуска: " + error.Message);
+                SetStatus("Не удалось запустить игру: " + error.Message, Bad);
             }
         }
     }
