@@ -10,6 +10,7 @@
 // Всё второстепенное (античит, экономика, БД, веб) — заглушки по требованию.
 //
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdint>
@@ -50,6 +51,16 @@ namespace {
 /// Типы сообщений прикладного уровня (совпадают с PacketType из shared/protocol.h).
 constexpr uint16_t kHandshake = 1;
 constexpr uint16_t kServerInfo = 37;
+// Валидация движения (VAL-3 спидхак, VAL-4 телепорт)
+constexpr float kMaxPedSpeed = 12.f;        // бег ~43 км/ч
+constexpr float kMoveTolerance = 2.5f;      // мягкий люфт на пакет
+constexpr float kTeleportDistance = 100.f;  // жёсткий порог
+
+std::atomic<uint32_t> rejectedAuthority{0};
+std::atomic<uint32_t> rejectedTeleports{0};
+std::atomic<uint32_t> rejectedSpeed{0};
+
+constexpr uint16_t kCorrection = 35;
 constexpr uint16_t kEntityCreate = 3;
 constexpr uint16_t kEntityDestroy = 4;
 constexpr uint16_t kStateBag = 40;
@@ -325,7 +336,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.4", "0.9.4");
+    http.SetVersions("0.9.5", "0.9.5");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -384,7 +395,10 @@ int main(int /*argc*/, char** /*argv*/) {
 
     http.SetStatusProvider([&connections]() {
         std::ostringstream json;
-        json << "{\"players\":" << connections.Count() << "}";
+        json << "{\"players\":" << connections.Count()
+         << ",\"rejectedAuthority\":" << rejectedAuthority.load()
+         << ",\"rejectedTeleports\":" << rejectedTeleports.load()
+         << ",\"rejectedSpeed\":" << rejectedSpeed.load() << "}";
         return json.str();
     });
     if (http.Start(4567, "public")) Log("HTTP для лаунчера: порт 4567");
@@ -629,14 +643,74 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 const uint16_t moveSpeed = reader.U16();
                 const uint8_t motionFlags = reader.U8();
+                const uint8_t inputFlags = reader.U8();
 
                 if (reader.Failed()) continue;
 
-                connections.UpdatePosition(packet.connection, state.position, state.velocity, 0.f, tick);
-
                 session->moveSpeed = moveSpeed;
                 session->motionFlags = motionFlags;
+                session->inputFlags = inputFlags;
                 session->lastStateSeconds = uptimeSeconds;
+
+                // --- Валидация движения (гибрид C из ответа на вопрос 10) ---
+                const float dt = std::max(0.016f, static_cast<float>(uptimeSeconds - session->lastMoveSeconds));
+                session->lastMoveSeconds = uptimeSeconds;
+
+                Vec3 moveDelta(state.position.x - session->position.x,
+                               state.position.y - session->position.y,
+                               state.position.z - session->position.z);
+
+                const float moved = std::sqrt(moveDelta.x * moveDelta.x +
+                                              moveDelta.y * moveDelta.y +
+                                              moveDelta.z * moveDelta.z);
+
+                // VAL-4: телепорт — жёстко отбиваем
+                if (moved > kTeleportDistance) {
+                    ++rejectedAuthority;
+                    rejectedTeleports++;
+
+                    Log("валидация: телепорт %.0f м у %s — отбит", moved, session->displayName.c_str());
+
+                    std::vector<uint8_t> correction;
+                    ByteWriter correctWriter(correction);
+                    correctWriter.U16(kCorrection);
+                    correctWriter.Float(session->position.x);
+                    correctWriter.Float(session->position.y);
+                    correctWriter.Float(session->position.z);
+
+                    server.Send(packet.connection, correction.data(), correction.size(), true);
+                    continue;
+                }
+
+                // VAL-3: спидхак — мягкая коррекция (тянем к допустимому)
+                const float allowed = kMaxPedSpeed * dt + kMoveTolerance;
+                Vec3 validated = state.position;
+
+                if (moved > allowed && moved > 0.001f) {
+                    ++rejectedAuthority;
+                    rejectedSpeed++;
+
+                    const float scale = allowed / moved;
+                    validated = Vec3(session->position.x + moveDelta.x * scale,
+                                     session->position.y + moveDelta.y * scale,
+                                     session->position.z + moveDelta.z * scale);
+                }
+
+                connections.UpdatePosition(packet.connection, validated, state.velocity, 0.f, tick);
+
+                if (!(validated.x == state.position.x && validated.y == state.position.y &&
+                      validated.z == state.position.z)) {
+                    std::vector<uint8_t> correction;
+                    ByteWriter correctWriter(correction);
+                    correctWriter.U16(kCorrection);
+                    correctWriter.Float(validated.x);
+                    correctWriter.Float(validated.y);
+                    correctWriter.Float(validated.z);
+
+                    server.Send(packet.connection, correction.data(), correction.size(), true);
+                }
+
+                state.position = validated;
 
                 const auto entityIt = playerEntities.find(session->clientId);
                 if (entityIt != playerEntities.end()) {

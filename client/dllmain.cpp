@@ -41,6 +41,7 @@ constexpr uint16_t kClientState = 33;
 constexpr uint16_t kServerInfo = 37;
 constexpr uint16_t kEntityCreate = 3;
 constexpr uint16_t kEntityDestroy = 4;
+constexpr uint16_t kCorrection = 35;
 constexpr uint16_t kStateBag = 40;
 constexpr uint16_t kRpc = 9;
 constexpr uint16_t kRpcSetAppearance = 1;
@@ -279,6 +280,19 @@ void SendMyState() {
     if (PED::IS_PED_IN_MELEE_COMBAT(player)) motionFlags |= 32;
     writer.U8(motionFlags);
 
+    // Input Flags (ответ на вопрос 11, вариант A3): нужны серверу для
+    // валидации движения — может ли игрок так быстро бежать
+    uint8_t inputFlags = 0;
+    if (GetAsyncKeyState('W') & 0x8000) inputFlags |= 1;
+    if (GetAsyncKeyState('S') & 0x8000) inputFlags |= 2;
+    if (GetAsyncKeyState('A') & 0x8000) inputFlags |= 4;
+    if (GetAsyncKeyState('D') & 0x8000) inputFlags |= 8;
+    if (GetAsyncKeyState(VK_SHIFT) & 0x8000) inputFlags |= 16;
+    if (GetAsyncKeyState(VK_SPACE) & 0x8000) inputFlags |= 32;
+    if (GetAsyncKeyState(VK_RBUTTON) & 0x8000) inputFlags |= 64;   // прицел
+    if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) inputFlags |= 128;  // выстрел
+    writer.U8(inputFlags);
+
     g_client.Send(buffer.data(), buffer.size(), false);
 }
 
@@ -287,6 +301,22 @@ void HandlePacket(const std::vector<uint8_t>& payload) {
 
     gmp::ByteReader reader(payload.data(), payload.size());
     const uint16_t type = reader.U16();
+
+    if (type == kCorrection) {
+        // Сервер не согласился с позицией — мягкий откат (ответ на вопрос 13)
+        const float x = reader.Float();
+        const float y = reader.Float();
+        const float z = reader.Float();
+
+        if (reader.Failed()) return;
+
+        const Ped player = PLAYER::PLAYER_PED_ID();
+        if (player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) return;
+
+        ENTITY::SET_ENTITY_COORDS(player, x, y, z, false, false, false, true);
+        Log("[клиент] коррекция от сервера: %.1f %.1f %.1f", x, y, z);
+        return;
+    }
 
     if (type == kEntityCreate) {
         // ТЗ §6 / BAN-2: сущность создаётся только после EntityCreate
