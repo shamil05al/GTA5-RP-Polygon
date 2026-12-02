@@ -373,7 +373,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.41", "0.9.41");
+    http.SetVersions("0.9.42", "0.9.42");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -1213,6 +1213,13 @@ int main(int /*argc*/, char** /*argv*/) {
                                    StateValue{static_cast<float>(session->moveSpeed) / 100.f}, tick);
             BroadcastStateBagDelta(server, connections, entityIt->second, StateKey::AnimationState,
                                    StateValue{static_cast<int32_t>(session->motionFlags)}, tick);
+
+            // §3.2 CLOTHES_HASH: внешность повторяем раз в секунду, чтобы её
+            // получали и те, кто подключился позже (иначе все видят дефолт)
+            if (!session->appearance.empty()) {
+                BroadcastStateBagDelta(server, connections, entityIt->second, StateKey::ClothesHash,
+                                       PackClothes(session->appearance), tick);
+            }
         }
         // раз в 10 секунд сохраняем персонажей (ТЗ §3.5)
         static double saveAccumulator = 0.0;
