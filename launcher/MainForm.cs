@@ -20,7 +20,7 @@ namespace PolygonLauncher
     /// </summary>
     public class MainForm : Form
     {
-        private const string LauncherVersion = "0.9.35";
+        private const string LauncherVersion = "0.9.36";
 
         private static readonly Color Bg = Color.FromArgb(11, 13, 18);
         private static readonly Color SidebarBg = Color.FromArgb(16, 19, 26);
@@ -44,7 +44,7 @@ namespace PolygonLauncher
         /// <summary>Что нового в игре (клиент + сервер).</summary>
         private static readonly string[] GameChanges =
         {
-            "0.9.35 — перехват смерти GTA: respawn_controller отключён, экран не затемняется",
+            "0.9.36 — сервер назначает место в машине: водитель и пассажиры видны всем",
             "0.7.0 — персонаж сохраняется в базу: позиция, одежда, деньги (§3.5)",
             "0.6.7 — чужой пед больше не застревает у стены: догоняет владельца",
             "0.6.6 — чужие педы прыгают и стреляют (ANIMATION_STATE)",

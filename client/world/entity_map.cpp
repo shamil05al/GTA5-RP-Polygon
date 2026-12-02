@@ -321,6 +321,19 @@ void EntityMap::Tick(float nowSeconds) {
 
                 entity.wasInVehicle = true;
 
+                // Место назначил сервер: -1 водитель, 0..3 пассажир
+                int seatIndex = -1;
+                {
+                    const auto seatIt = entity.stateCache.find(
+                        static_cast<uint16_t>(gmp::StateKey::SeatIndex));
+
+                    if (seatIt != entity.stateCache.end()) {
+                        if (const int32_t* seat = std::get_if<int32_t>(&seatIt->second)) {
+                            seatIndex = *seat;
+                        }
+                    }
+                }
+
                 if (targetVehicle != 0) {
                     // §2.9: посадка нативной задачей — проигрывается анимация,
                     // пед «прилипает» к сиденью, а не телепортируется
@@ -330,7 +343,7 @@ void EntityMap::Tick(float nowSeconds) {
                         // отключаем коллизию педа с этой машиной на время посадки,
                         // иначе физика выталкивает его и он «бьётся»
                         ENTITY::SET_ENTITY_COLLISION(entity.handle, false, false);
-                        TASK::TASK_WARP_PED_INTO_VEHICLE(entity.handle, targetVehicle, -1);
+                        TASK::TASK_WARP_PED_INTO_VEHICLE(entity.handle, targetVehicle, seatIndex);
 
                         entity.seatSeconds = currentMs / 1000.f;
                     }

@@ -60,6 +60,10 @@ constexpr float kTeleportDistance = 100.f;  // жёсткий порог
 /// Одежда из базы по clientId — чтобы показать её другим сразу при входе
 std::unordered_map<uint32_t, std::vector<uint8_t>> g_dbClothes;
 
+/// Занятые места: ключ = vehicleId * 8 + seat, значение = clientId
+std::unordered_map<uint64_t, uint32_t> g_vehicleSeats;
+std::unordered_map<uint64_t, int> g_seatOfPlayer;   ///< clientId → место
+
 std::atomic<uint32_t> rejectedAuthority{0};
 std::atomic<uint32_t> rejectedTeleports{0};
 std::atomic<uint32_t> rejectedSpeed{0};
@@ -303,6 +307,14 @@ int main(int /*argc*/, char** /*argv*/) {
         if (session != nullptr) {
             interest.Remove(session->clientId);
 
+            // Освобождаем занятое место в машине
+            const auto seatIt = g_seatOfPlayer.find(session->clientId);
+
+            if (seatIt != g_seatOfPlayer.end()) {
+                g_vehicleSeats.erase(session->vehicleEntityId * 8 + (seatIt->second + 1));
+                g_seatOfPlayer.erase(seatIt);
+            }
+
             // Убираем персонажа из мира: иначе у остальных остаётся его «труп»
             const auto entityIt = playerEntities.find(session->clientId);
 
@@ -361,7 +373,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.35", "0.9.35");
+    http.SetVersions("0.9.36", "0.9.36");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -895,7 +907,49 @@ int main(int /*argc*/, char** /*argv*/) {
                 session->inputFlags = inputFlags;
 
                 if (clientVehicleId != session->vehicleEntityId) {
+                    // Освобождаем прежнее место
+                    const auto previousSeat = g_seatOfPlayer.find(session->clientId);
+
+                    if (previousSeat != g_seatOfPlayer.end() && session->vehicleEntityId != 0) {
+                        g_vehicleSeats.erase(session->vehicleEntityId * 8 + previousSeat->second);
+                        g_seatOfPlayer.erase(previousSeat);
+                    }
+
                     session->vehicleEntityId = clientVehicleId;
+
+                    // Назначаем свободное место: сначала водительское (-1),
+                    // затем пассажирские 0..3
+                    if (clientVehicleId != 0) {
+                        int seat = -100;
+
+                        for (const int candidate : {-1, 0, 1, 2, 3}) {
+                            const uint64_t key = clientVehicleId * 8 + (candidate + 1);
+                            if (g_vehicleSeats.find(key) == g_vehicleSeats.end()) {
+                                seat = candidate;
+                                g_vehicleSeats[key] = session->clientId;
+                                g_seatOfPlayer[session->clientId] = candidate;
+                                break;
+                            }
+                        }
+
+                        if (seat != -100) {
+                            Log("машина %llu: %s занял место %d",
+                                static_cast<unsigned long long>(clientVehicleId),
+                                session->displayName.c_str(), seat);
+
+                            const auto playerEntity = playerEntities.find(session->clientId);
+
+                            if (playerEntity != playerEntities.end()) {
+                                BroadcastStateBagDelta(server, connections, playerEntity->second,
+                                                       StateKey::SeatIndex,
+                                                       StateValue{static_cast<int32_t>(seat)}, tick);
+                            }
+                        } else {
+                            Log("машина %llu: мест нет для %s",
+                                static_cast<unsigned long long>(clientVehicleId),
+                                session->displayName.c_str());
+                        }
+                    }
 
                     const auto playerEntity = playerEntities.find(session->clientId);
                     if (playerEntity != playerEntities.end()) {
