@@ -38,7 +38,7 @@ static void WAIT(DWORD milliseconds) { scriptWait(milliseconds); }
 constexpr uint16_t kHandshake = 1;
 /// Версия клиента: уходит на сервер, чтобы в логе было видно,
 /// какая сборка реально запущена на каждом ПК
-constexpr const char* kClientVersion = "0.9.50";
+constexpr const char* kClientVersion = "0.9.54";
 constexpr uint16_t kHandshakeResult = 2;
 constexpr uint16_t kSnapshot = 32;
 constexpr uint16_t kClientState = 33;
