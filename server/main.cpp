@@ -395,7 +395,7 @@ int main(int /*argc*/, char** /*argv*/) {
     Log("сервер слушает порт %u", server.Port());
 
     // HTTP для лаунчера: версии и раздача файлов обновления
-    http.SetVersions("0.9.54", "0.9.54");
+    http.SetVersions("0.9.58", "0.9.58");
     // Регистрация и вход идут через лаунчер по HTTP (§5 bridge)
     http.SetApiHandler([auth](const std::string& path, const std::string& body) -> std::string {
         nlohmann::json answer;
@@ -482,6 +482,7 @@ int main(int /*argc*/, char** /*argv*/) {
 
             ByteReader reader(packet.data.data(), packet.data.size());
             const uint16_t messageType = reader.U16();
+            Log("[srv] пакет тип %u, %zu байт", messageType, packet.data.size());
 
             if (messageType == kHandshake) {
                 // payload: длина тикета + тикет, длина имени + имя
@@ -498,6 +499,7 @@ int main(int /*argc*/, char** /*argv*/) {
                 }
 
                 const AuthOutcome outcome = connections.Authenticate(packet.connection, ticket);
+                Log("[srv] auth: ok=%d причина=%s", outcome.ok ? 1 : 0, outcome.reason.c_str());
 
                 if (!outcome.ok) {
                     std::vector<uint8_t> response;
@@ -512,6 +514,7 @@ int main(int /*argc*/, char** /*argv*/) {
                 }
 
                 ClientSession* session = connections.Find(packet.connection);
+                Log("[srv] сессия: %s", session != nullptr ? "найдена" : "НЕТ");
                 if (session == nullptr) continue;
 
                 session->displayName = name.empty() ? outcome.reason : name;
@@ -520,9 +523,31 @@ int main(int /*argc*/, char** /*argv*/) {
                 // игрок как сущность ядра
                 constexpr uint32_t kFreemodeModel = 1885233650u;   // mp_m_freemode_01
 
+                // Позиция сессии может быть нулевой или мусорной — приводим к парковке
+                {
+                    const float px = session->position.x;
+                    const float py = session->position.y;
+                    const float pz = session->position.z;
+
+                    const bool bad = !(px > -4000.f && px < 4000.f) ||
+                                     !(py > -4000.f && py < 4000.f) ||
+                                     !(pz > -5.f && pz < 900.f);
+
+                    if (bad) {
+                        session->position = Vec3(config.world.spawnX, config.world.spawnY,
+                                                 config.world.spawnZ);
+                        Log("[srv] позиция сессии была невалидной — ставлю парковку");
+                    }
+                }
+
+                Log("[srv] registry.Create для игрока: позиция %.1f %.1f %.1f",
+                    session->position.x, session->position.y, session->position.z);
+
                 const EntityNetId netId = registry.Create(EntityType::PlayerPed, kFreemodeModel,
                                                           session->position, 0.f, session->clientId,
                                                           AuthorityMode::PlayerOwned, tick);
+
+                Log("[srv] сущность игрока создана: %llu", static_cast<unsigned long long>(netId.id));
                 // Если этот клиент уже был в мире (переподключение) — убираем
                 // старую сущность, иначе у других остаётся дубль-«призрак»
                 {
@@ -553,6 +578,19 @@ int main(int /*argc*/, char** /*argv*/) {
 
                 playerEntities[session->clientId] = netId.id;
 
+                // Позиция для видимости — из реестра (session->position может
+                // отставать при валидации, и тогда игрок не видит окружающих)
+                const auto entityIt = playerEntities.find(session->clientId);
+
+                if (entityIt != playerEntities.end()) {
+                    const NetEntity* entity = registry.Find(entityIt->second);
+
+                    if (entity != nullptr) {
+                        interest.SetPosition(session->clientId, entity->position, session->dimension);
+                        continue;
+                    }
+                }
+
                 interest.SetPosition(session->clientId, session->position, session->dimension);
 
 
@@ -575,6 +613,7 @@ int main(int /*argc*/, char** /*argv*/) {
 
 #ifdef POLYGON_HAS_SQLITE
                         saved = sqliteStore->LoadByName(session->displayName);
+                    Log("[srv] персонаж из базы: %s", saved.has_value() ? "есть" : "нет");
 #endif
 
                         // Позиция из базы могла быть испорчена старым багом
@@ -600,6 +639,12 @@ int main(int /*argc*/, char** /*argv*/) {
                                 saved->position.z);
                         } else {
                             Log("персонаж %s новый — спавн на парковке", session->displayName.c_str());
+
+                            // Новый персонаж создаётся с пресетом внешности:
+                            // наблюдатели сразу видят его одетым, а не дефолтным
+                            session->appearance = DefaultAppearance();
+                            Log("новый персонаж %s одет по пресету (%zu байт)",
+                                session->displayName.c_str(), session->appearance.size());
                         }
                     }
 
@@ -611,6 +656,28 @@ int main(int /*argc*/, char** /*argv*/) {
                     // Сервер обязан знать, откуда игрок начал: иначе первый же
                     // пакет состояния выглядит как телепорт из нуля координат
                     session->position = spawnPoint;
+
+                    // Сущность была создана в (0,0,0) — переносим её в реальную
+                    // точку спавна, иначе сервер считает игрока в центре карты
+                    // и не показывает его другим
+                    {
+                        NetEntity* ownEntity = registry.Find(netId.id);
+
+                        if (ownEntity != nullptr) {
+                            const float halfAngle = spawnHeading * 3.14159265f / 360.f;
+
+                            registry.ApplyState(netId.id, netId.generation, spawnPoint,
+                                                Quat(0.f, 0.f, std::sin(halfAngle),
+                                                     std::cos(halfAngle)),
+                                                Vec3(), tick);
+
+                            Log("переносим сущность %llu в точку спавна %.1f %.1f %.1f",
+                                static_cast<unsigned long long>(netId.id), spawnPoint.x,
+                                spawnPoint.y, spawnPoint.z);
+                        }
+                    }
+
+                    Log("[srv] точка спавна: %.1f %.1f %.1f", spawnPoint.x, spawnPoint.y, spawnPoint.z);
 
                     // §3.2 NameTag: имя персонажа сразу всем, не ждём RPC
                     {
